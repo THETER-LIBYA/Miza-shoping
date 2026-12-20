@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import type { Banner, Category } from '@/types/zarnix';
 import { formatArabicDate, formatLYD } from '@/lib/format';
-import type { NotifyFn } from './admin-types';
+import { adminHeaders, type NotifyFn } from './admin-types';
 import {
   AdminPageHeader,
   ConfirmModal,
@@ -81,15 +81,12 @@ export function AdminCategoriesView({
   });
 
   const load = useCallback(async () => {
-    if (!isStaffReady || !accessToken) return;
+    if (!isStaffReady) return;
     setLoading(true);
     try {
       const res = await fetch('/api/admin/categories', {
         credentials: 'include',
-        headers: {
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken),
       });
       const data = (await res.json().catch(() => ({}))) as { items?: Category[]; error?: string };
       if (!res.ok) {
@@ -141,8 +138,8 @@ export function AdminCategoriesView({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isStaffReady || !accessToken) {
-      onNotify('تتطلب العملية ربط Supabase وتسجيل دخول المدير.', 'error');
+    if (!isStaffReady) {
+      onNotify('تتطلب العملية ربط Supabase وفتح بوابة الإدارة.', 'error');
       return;
     }
     const cleanSlug = form.slug
@@ -160,11 +157,7 @@ export function AdminCategoriesView({
       const res = await fetch('/api/admin/categories', {
         method: form.id ? 'PATCH' : 'POST',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           ...(form.id ? { id: form.id } : {}),
           name_ar: form.name_ar.trim(),
@@ -192,14 +185,11 @@ export function AdminCategoriesView({
   };
 
   const handleDelete = async () => {
-    if (!delTarget || !accessToken) return;
+    if (!delTarget || !isStaffReady) return;
     const res = await fetch(`/api/admin/categories?id=${encodeURIComponent(delTarget.id)}`, {
       method: 'DELETE',
       credentials: 'include',
-      headers: {
-        'X-Requested-With': 'ZarnixStore',
-        Authorization: `Bearer ${accessToken}`,
-      },
+      headers: adminHeaders(accessToken),
     });
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {
@@ -451,15 +441,12 @@ export function AdminBannersView({
   });
 
   const load = useCallback(async () => {
-    if (!isStaffReady || !accessToken) return;
+    if (!isStaffReady) return;
     setLoading(true);
     try {
       const res = await fetch('/api/admin/banners', {
         credentials: 'include',
-        headers: {
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken),
       });
       const data = (await res.json().catch(() => ({}))) as { items?: Banner[]; error?: string };
       if (!res.ok) {
@@ -513,8 +500,8 @@ export function AdminBannersView({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isStaffReady || !accessToken) {
-      onNotify('تتطلب العملية ربط Supabase وتسجيل دخول المدير.', 'error');
+    if (!isStaffReady) {
+      onNotify('تتطلب العملية ربط Supabase وفتح بوابة الإدارة.', 'error');
       return;
     }
     setSaving(true);
@@ -522,11 +509,7 @@ export function AdminBannersView({
       const res = await fetch('/api/admin/banners', {
         method: form.id ? 'PATCH' : 'POST',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           ...(form.id ? { id: form.id } : {}),
           placement: form.placement,
@@ -555,14 +538,11 @@ export function AdminBannersView({
   };
 
   const handleDelete = async () => {
-    if (!delTarget || !accessToken) return;
+    if (!delTarget || !isStaffReady) return;
     const res = await fetch(`/api/admin/banners?id=${encodeURIComponent(delTarget.id)}`, {
       method: 'DELETE',
       credentials: 'include',
-      headers: {
-        'X-Requested-With': 'ZarnixStore',
-        Authorization: `Bearer ${accessToken}`,
-      },
+      headers: adminHeaders(accessToken),
     });
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {
@@ -834,15 +814,12 @@ export function AdminCouponsView({
   });
 
   const load = useCallback(async () => {
-    if (!isStaffReady || !accessToken) return;
+    if (!isStaffReady) return;
     setLoading(true);
     try {
       const res = await fetch('/api/admin/coupons', {
         credentials: 'include',
-        headers: {
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken),
       });
       const data = (await res.json().catch(() => ({}))) as { items?: AdminCouponRow[]; error?: string };
       if (!res.ok) {
@@ -894,8 +871,8 @@ export function AdminCouponsView({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isStaffReady || !accessToken) {
-      onNotify('تتطلب العملية ربط Supabase وتسجيل دخول المدير.', 'error');
+    if (!isStaffReady) {
+      onNotify('تتطلب العملية ربط Supabase وفتح بوابة الإدارة.', 'error');
       return;
     }
     const val = Number(form.discount_value);
@@ -908,11 +885,7 @@ export function AdminCouponsView({
       const res = await fetch('/api/admin/coupons', {
         method: form.id ? 'PATCH' : 'POST',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           ...(form.id ? { id: form.id } : {}),
           code: form.code.trim().toUpperCase(),
@@ -940,17 +913,13 @@ export function AdminCouponsView({
   };
 
   const toggleActive = async (c: AdminCouponRow) => {
-    if (!accessToken) return;
+    if (!isStaffReady) return;
     setTogglingId(c.id);
     try {
       const res = await fetch('/api/admin/coupons', {
         method: 'PATCH',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ id: c.id, is_active: !c.is_active }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -966,14 +935,11 @@ export function AdminCouponsView({
   };
 
   const handleDelete = async () => {
-    if (!delTarget || !accessToken) return;
+    if (!delTarget || !isStaffReady) return;
     const res = await fetch(`/api/admin/coupons?id=${encodeURIComponent(delTarget.id)}`, {
       method: 'DELETE',
       credentials: 'include',
-      headers: {
-        'X-Requested-With': 'ZarnixStore',
-        Authorization: `Bearer ${accessToken}`,
-      },
+      headers: adminHeaders(accessToken),
     });
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {

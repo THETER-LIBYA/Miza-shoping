@@ -301,23 +301,17 @@ export function FileUploadButton({
   const handleChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!accessToken) {
-      onError('يتطلب الرفع تسجيل دخول إداري مع ربط Supabase Storage.');
-      e.target.value = '';
-      return;
-    }
     setUploading(true);
     try {
       const fd = new FormData();
       fd.append('file', file);
       fd.append('kind', kind);
+      const headers: Record<string, string> = { 'X-Requested-With': 'ZarnixStore' };
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
       const res = await fetch('/api/admin/uploads', {
         method: 'POST',
         credentials: 'include',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'X-Requested-With': 'ZarnixStore',
-        },
+        headers,
         body: fd,
       });
       const data = (await res.json().catch(() => ({}))) as {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
 import { clearSessionCookies, extractBearerOrCookieToken } from '@/lib/security/session-cookies';
+import { clearAdminGateCookie } from '@/lib/security/admin-gate';
 import { logSecurityEvent, verifySameOrigin } from '@/lib/security/guards';
 
 export async function POST(req: NextRequest) {
@@ -22,5 +23,6 @@ export async function POST(req: NextRequest) {
   }
   const res = NextResponse.json({ ok: true });
   clearSessionCookies(res);
+  clearAdminGateCookie(res);
   return res;
 }

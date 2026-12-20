@@ -23,7 +23,7 @@ import type { AppRole, OrderStatus } from '@/types/zarnix';
 import { formatArabicDate, formatLYD, getDeliveryTypeMeta, getOrderStatusLabel } from '@/lib/format';
 import { getMyPayMethodLabel } from '@/lib/mypay-methods';
 import { verifyBiometricStepUp } from '@/lib/biometrics-client';
-import { downloadCsv, ORDER_STATUS_AR, ROLE_META, type NotifyFn } from './admin-types';
+import { adminHeaders, downloadCsv, ORDER_STATUS_AR, ROLE_META, type NotifyFn } from './admin-types';
 import {
   AdminPageHeader,
   DrawerModal,
@@ -87,7 +87,7 @@ export function AdminOrdersView({
   const [saving, setSaving] = useState(false);
 
   const loadOrders = useCallback(async () => {
-    if (!isStaffReady || !accessToken) return;
+    if (!isStaffReady) return;
     setLoading(true);
     try {
       const params = new URLSearchParams();
@@ -95,10 +95,7 @@ export function AdminOrdersView({
       if (q.trim()) params.set('q', q.trim());
       const res = await fetch(`/api/admin/orders?${params.toString()}`, {
         credentials: 'include',
-        headers: {
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken),
       });
       const data = (await res.json().catch(() => ({}))) as { items?: AdminOrder[]; error?: string };
       if (!res.ok) {
@@ -131,17 +128,13 @@ export function AdminOrdersView({
   };
 
   const handleSaveDelivery = async () => {
-    if (!editing || !accessToken) return;
+    if (!editing || !isStaffReady) return;
     setSaving(true);
     try {
       const res = await fetch('/api/admin/orders', {
         method: 'PATCH',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           order_id: editing.order.id,
           status: orderStatus,
@@ -539,15 +532,12 @@ export function AdminUsersView({
   };
 
   const load = useCallback(async (search = '') => {
-    if (!isStaffReady || !accessToken) return;
+    if (!isStaffReady) return;
     setLoading(true);
     try {
       const res = await fetch(`/api/admin/users?q=${encodeURIComponent(search)}`, {
         credentials: 'include',
-        headers: {
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken),
       });
       const data = (await res.json().catch(() => ({}))) as { items?: AdminUser[]; error?: string };
       if (!res.ok) {
@@ -566,15 +556,12 @@ export function AdminUsersView({
   }, [load]);
 
   const open360 = async (userId: string) => {
-    if (!accessToken) return;
+    if (!isStaffReady) return;
     setLoadingDetail(true);
     try {
       const res = await fetch(`/api/admin/users?user_id=${encodeURIComponent(userId)}`, {
         credentials: 'include',
-        headers: {
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken),
       });
       const data = (await res.json().catch(() => ({}))) as Customer360 & { error?: string };
       if (!res.ok) {
@@ -588,7 +575,7 @@ export function AdminUsersView({
   };
 
   const handleToggleBlock = async () => {
-    if (!blockTarget || !accessToken) return;
+    if (!blockTarget || !isStaffReady) return;
     if (blockReason.trim().length < 3) {
       onNotify('يرجى كتابة سبب واضح (3 أحرف على الأقل)', 'error');
       return;
@@ -596,11 +583,7 @@ export function AdminUsersView({
     const res = await fetch('/api/admin/users', {
       method: 'PATCH',
       credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'ZarnixStore',
-        Authorization: `Bearer ${accessToken}`,
-      },
+      headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         user_id: blockTarget.id,
         is_blocked: !blockTarget.is_blocked,
@@ -952,23 +935,17 @@ export function AdminWalletsView({
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
-    if (!isStaffReady || !accessToken) return;
+    if (!isStaffReady) return;
     setLoading(true);
     try {
       const [wRes, uRes] = await Promise.all([
         fetch('/api/admin/wallets', {
           credentials: 'include',
-          headers: {
-            'X-Requested-With': 'ZarnixStore',
-            Authorization: `Bearer ${accessToken}`,
-          },
+          headers: adminHeaders(accessToken),
         }),
         fetch('/api/admin/users', {
           credentials: 'include',
-          headers: {
-            'X-Requested-With': 'ZarnixStore',
-            Authorization: `Bearer ${accessToken}`,
-          },
+          headers: adminHeaders(accessToken),
         }),
       ]);
       const data = (await wRes.json().catch(() => ({}))) as {
@@ -1000,11 +977,7 @@ export function AdminWalletsView({
     return fetch('/api/admin/wallets', {
       method: 'POST',
       credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'ZarnixStore',
-        Authorization: `Bearer ${accessToken}`,
-      },
+      headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         target_user_id: targetUserId,
         direction,
@@ -1016,7 +989,7 @@ export function AdminWalletsView({
 
   const handleAdjust = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!accessToken) return;
+    if (!isStaffReady) return;
     setSaving(true);
     try {
       let res = await submitAdjustment();
@@ -1270,15 +1243,12 @@ export function AdminPaymentsView({
   const [syncingId, setSyncingId] = useState<string | null>(null);
 
   const loadPayments = useCallback(async () => {
-    if (!isStaffReady || !accessToken) return;
+    if (!isStaffReady) return;
     setLoading(true);
     try {
       const res = await fetch('/api/admin/payments', {
         credentials: 'include',
-        headers: {
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken),
       });
       const d = (await res.json().catch(() => ({}))) as {
         deposits?: AdminDeposit[];
@@ -1304,17 +1274,13 @@ export function AdminPaymentsView({
   }, [loadPayments]);
 
   const handleSyncDeposit = async (depositId: string) => {
-    if (!accessToken) return;
+    if (!isStaffReady) return;
     setSyncingId(depositId);
     try {
       const res = await fetch('/api/payments/mypay/reconcile', {
         method: 'POST',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ deposit_id: depositId }),
       });
       const data = (await res.json().catch(() => ({}))) as { status?: string; error?: string };

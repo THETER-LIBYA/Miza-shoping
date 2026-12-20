@@ -46,6 +46,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  if (!auth.userId) {
+    return NextResponse.json(
+      {
+        error:
+          'يتطلب تعديل رصيد المحافظ وجود مدير واحد على الأقل في قائمة الأدوار والصلاحيات لتوثيق العملية مالياً.',
+      },
+      { status: 400 }
+    );
+  }
+
   const { data, error } = await auth.supabase.rpc('atomic_admin_wallet_adjust', {
     p_actor_id: auth.userId,
     p_target_user_id: parsed.data.target_user_id,

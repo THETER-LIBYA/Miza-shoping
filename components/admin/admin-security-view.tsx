@@ -17,7 +17,7 @@ import {
 import type { SecurityEvent } from '@/types/zarnix';
 import { formatArabicDate } from '@/lib/format';
 import { registerBiometricPasskey } from '@/lib/biometrics-client';
-import { downloadCsv, type NotifyFn } from './admin-types';
+import { adminHeaders, downloadCsv, type NotifyFn } from './admin-types';
 import { AdminPageHeader, EmptyState, StatusBadge } from './admin-ui';
 
 interface ChecklistItem {
@@ -57,15 +57,12 @@ export function AdminSecurityView({
   const [togglingStepUp, setTogglingStepUp] = useState(false);
 
   const load = useCallback(async () => {
-    if (!isStaffReady || !accessToken) return;
+    if (!isStaffReady) return;
     setLoading(true);
     try {
       const res = await fetch('/api/admin/security', {
         credentials: 'include',
-        headers: {
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken),
       });
       if (res.ok) {
         const json = (await res.json()) as SecurityResponse;
@@ -110,11 +107,7 @@ export function AdminSecurityView({
       const res = await fetch('/api/notifications/preferences', {
         method: 'PATCH',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken ?? ''}`,
-        },
+        headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ require_biometric_for_admin: nextVal }),
       });
       const json = (await res.json()) as { error?: string };

@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { fetchMyPayPaymentStatus, isMyPayConfigured } from '@/lib/mypay';
-import { checkRateLimit, requireAuthenticatedUser } from '@/lib/security/guards';
+import { checkRateLimit, requireAuthenticatedUser, verifySameOrigin } from '@/lib/security/guards';
+import { getSupabaseAdminClient } from '@/lib/supabase/admin';
+import { hasValidAdminGate } from '@/lib/security/admin-gate';
 
 const schema = z.object({
   deposit_id: z.string().uuid(),
@@ -15,10 +17,33 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const auth = await requireAuthenticatedUser(req);
-  if (auth instanceof NextResponse) return auth;
+  let supabaseAdmin = null as ReturnType<typeof getSupabaseAdminClient>;
+  let actorId: string = 'admin_gate';
+  let isStaffSession = false;
 
-  const rl = await checkRateLimit(auth.supabase, `mypay_reconcile:${auth.userId}`, 15, 60, 120);
+  if (hasValidAdminGate(req)) {
+    if (!verifySameOrigin(req)) {
+      return NextResponse.json(
+        { error: 'تم رفض الطلب لحماية الجلسة (تحقق المصدر غير صالح).' },
+        { status: 403 }
+      );
+    }
+    supabaseAdmin = getSupabaseAdminClient();
+    if (!supabaseAdmin) {
+      return NextResponse.json(
+        { error: 'قاعدة البيانات Supabase غير متصلة بعد.', configured: false },
+        { status: 503 }
+      );
+    }
+    isStaffSession = true;
+  } else {
+    const auth = await requireAuthenticatedUser(req);
+    if (auth instanceof NextResponse) return auth;
+    supabaseAdmin = auth.supabase;
+    actorId = auth.userId;
+  }
+
+  const rl = await checkRateLimit(supabaseAdmin, `mypay_reconcile:${actorId}`, 15, 60, 120);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: 'يرجى الانتظار قبل إعادة فحص حالة الدفع.' },
@@ -32,7 +57,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'معرّف الإيداع غير صالح.' }, { status: 400 });
   }
 
-  const { data: deposit, error: depErr } = await auth.supabase
+  const { data: deposit, error: depErr } = await supabaseAdmin
     .from('wallet_deposits')
     .select('id, user_id, amount_lyd, currency, status, provider_reference')
     .eq('id', parsed.data.deposit_id)
@@ -42,11 +67,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'طلب الإيداع غير موجود.' }, { status: 404 });
   }
 
-  if (deposit.user_id !== auth.userId) {
-    const { data: roleRows } = await auth.supabase
+  if (!isStaffSession && deposit.user_id !== actorId) {
+    const { data: roleRows } = await supabaseAdmin
       .from('user_roles')
       .select('role')
-      .eq('user_id', auth.userId);
+      .eq('user_id', actorId);
     const roles = (roleRows ?? []).map((r) => r.role);
     const isStaff = roles.includes('super_admin') || roles.includes('admin');
     if (!isStaff) {
@@ -83,7 +108,7 @@ export async function POST(req: NextRequest) {
     const paidAmount = Number(enquiry.data.amount ?? deposit.amount_lyd);
     const currency = String(enquiry.data.currency ?? deposit.currency ?? 'LYD').toUpperCase();
 
-    const { error: creditErr } = await auth.supabase.rpc('atomic_credit_deposit', {
+    const { error: creditErr } = await supabaseAdmin.rpc('atomic_credit_deposit', {
       p_deposit_id: deposit.id,
       p_provider_tx_id: providerTxId,
       p_paid_amount: paidAmount,
@@ -94,7 +119,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'تعذر اعتماد الإيداع بعد التحقق من المطابقة.' }, { status: 422 });
     }
 
-    await auth.supabase
+    await supabaseAdmin
       .from('payment_transactions')
       .update({
         status: 'successful',
@@ -112,13 +137,13 @@ export async function POST(req: NextRequest) {
   }
 
   if (remoteStatus === 'cancelled' || remoteStatus === 'failed' || remoteStatus === 'expired') {
-    await auth.supabase
+    await supabaseAdmin
       .from('wallet_deposits')
       .update({ status: remoteStatus })
       .eq('id', deposit.id)
       .eq('status', 'pending');
 
-    await auth.supabase
+    await supabaseAdmin
       .from('payment_transactions')
       .update({
         status: remoteStatus,

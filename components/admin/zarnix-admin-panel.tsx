@@ -10,6 +10,8 @@ import {
   History,
   Layers,
   LayoutDashboard,
+  Loader2,
+  Lock,
   LogOut,
   Menu,
   Package,
@@ -28,7 +30,8 @@ import {
 import { useStore } from '@/context/store-context';
 import { ZarnixLogo } from '@/components/brand/zarnix-logo';
 import { AuthModal } from '@/components/auth/auth-modal';
-import type { AdminOverviewData, AdminTab, NotifyFn } from './admin-types';
+import { adminHeaders, type AdminOverviewData, type AdminTab, type NotifyFn } from './admin-types';
+import { AdminGateScreen } from './admin-gate-screen';
 import { AdminDashboardView } from './admin-dashboard-view';
 import { AdminProductsView } from './admin-products-view';
 import {
@@ -108,9 +111,35 @@ export function ZarnixAdminPanel() {
   const [days, setDays] = useState<7 | 14 | 30>(14);
   const [overview, setOverview] = useState<AdminOverviewData | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(false);
+  const [gateChecking, setGateChecking] = useState(true);
+  const [gateUnlocked, setGateUnlocked] = useState(false);
+  const [passcodeConfigured, setPasscodeConfigured] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/admin/gate', {
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'ZarnixStore' },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { unlocked?: boolean; passcodeConfigured?: boolean } | null) => {
+        if (cancelled) return;
+        setPasscodeConfigured(Boolean(data?.passcodeConfigured));
+        setGateUnlocked(Boolean(data?.unlocked));
+      })
+      .catch(() => {
+        if (!cancelled) setGateUnlocked(false);
+      })
+      .finally(() => {
+        if (!cancelled) setGateChecking(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const loadOverview = useCallback(async (rangeDays: number) => {
-    if (!status.supabaseConfigured || !accessToken) {
+    if (!status.supabaseConfigured || !gateUnlocked) {
       setOverview(null);
       return;
     }
@@ -118,12 +147,14 @@ export function ZarnixAdminPanel() {
     try {
       const res = await fetch(`/api/admin/overview?days=${rangeDays}`, {
         credentials: 'include',
-        headers: {
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken),
       });
-      const data = (await res.json().catch(() => ({}))) as AdminOverviewData;
+      const data = (await res.json().catch(() => ({}))) as AdminOverviewData & { code?: string };
+      if (res.status === 401 && data.code === 'ADMIN_GATE_LOCKED') {
+        setGateUnlocked(false);
+        setOverview(null);
+        return;
+      }
       if (!res.ok) {
         setOverview({
           configured: status.supabaseConfigured,
@@ -137,12 +168,13 @@ export function ZarnixAdminPanel() {
     } finally {
       setLoadingOverview(false);
     }
-  }, [status.supabaseConfigured, accessToken]);
+  }, [status.supabaseConfigured, gateUnlocked, accessToken]);
 
   useEffect(() => {
+    if (!gateUnlocked) return;
     const t = window.setTimeout(() => void loadOverview(days), 0);
     return () => window.clearTimeout(t);
-  }, [loadOverview, days]);
+  }, [gateUnlocked, loadOverview, days]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -162,8 +194,23 @@ export function ZarnixAdminPanel() {
     [showToast]
   );
 
+  const handleLockGate = useCallback(async () => {
+    try {
+      await fetch('/api/admin/gate', {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: { 'X-Requested-With': 'ZarnixStore' },
+      });
+    } catch {
+      // ignore network errors while locking locally
+    }
+    setGateUnlocked(false);
+    setOverview(null);
+    showToast('تم قفل بوابة الإدارة بنجاح', 'info');
+  }, [showToast]);
+
   const isStaffReady = Boolean(
-    status.supabaseConfigured && accessToken && !loadingOverview && overview && !overview.error
+    status.supabaseConfigured && gateUnlocked && !loadingOverview && overview && !overview.error
   );
 
   const SUPPORT_TABS: AdminTab[] = useMemo(
@@ -277,10 +324,21 @@ export function ZarnixAdminPanel() {
           <ArrowRight className="h-3.5 w-3.5" />
           <span>العودة لواجهة المتجر</span>
         </Link>
+        <button
+          type="button"
+          onClick={() => void handleLockGate()}
+          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100"
+        >
+          <Lock className="h-3.5 w-3.5" />
+          <span>قفل بوابة الإدارة</span>
+        </button>
         {user && (
           <button
             type="button"
-            onClick={() => void signOut()}
+            onClick={async () => {
+              await signOut();
+              setGateUnlocked(false);
+            }}
             className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-50 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
           >
             <LogOut className="h-3.5 w-3.5" />
@@ -290,6 +348,30 @@ export function ZarnixAdminPanel() {
       </div>
     </div>
   );
+
+  if (gateChecking) {
+    return (
+      <div
+        dir="rtl"
+        className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-gradient-to-b from-[#062417] via-[#041910] to-[#020D08] text-white"
+      >
+        <Loader2 className="h-7 w-7 animate-spin text-emerald-400" />
+        <p className="text-xs font-bold text-emerald-200/80">جارٍ التحقق من بوابة الإدارة...</p>
+      </div>
+    );
+  }
+
+  if (!gateUnlocked) {
+    return (
+      <AdminGateScreen
+        passcodeConfigured={passcodeConfigured}
+        onUnlocked={() => {
+          setGateUnlocked(true);
+          showToast('تم فتح بوابة إدارة MIZA Control', 'success');
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-dvh bg-[#F5F6FA] text-[#17183F]">
@@ -357,13 +439,23 @@ export function ZarnixAdminPanel() {
               <RefreshCw className={`h-4 w-4 ${loadingOverview ? 'animate-spin' : ''}`} />
             </button>
 
+            <button
+              type="button"
+              onClick={() => void handleLockGate()}
+              title="قفل بوابة الإدارة"
+              className="flex h-9 items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-2.5 text-xs font-bold text-amber-800 hover:bg-amber-100"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">قفل</span>
+            </button>
+
             {!user ? (
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
-                className="whitespace-nowrap rounded-xl bg-[#702BE8] px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#5B21B6]"
+                className="whitespace-nowrap rounded-xl border border-[#702BE8]/25 bg-[#F3EDFF] px-3 py-2 text-xs font-extrabold text-[#5B21B6] hover:bg-[#EAE0FF]"
               >
-                دخول المدير
+                ربط حساب موظف
               </button>
             ) : (
               <div className="hidden sm:flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5">
@@ -380,40 +472,23 @@ export function ZarnixAdminPanel() {
 
         {/* Main Viewport */}
         <main className="mx-auto w-full max-w-7xl flex-1 p-3.5 pb-24 sm:p-6 lg:pb-10">
-          {status.supabaseConfigured && (!user || overview?.error) && (
+          {status.supabaseConfigured && overview?.error && (
             <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-2.5">
                 <ShieldAlert className="h-5 w-5 shrink-0 text-rose-600 mt-0.5" />
                 <div>
-                  <p className="font-black text-sm">
-                    {!user ? 'مطلوب تسجيل الدخول بحساب إداري' : 'صلاحيات الحساب الحالي لا تسمح بإدارة اللوحة'}
-                  </p>
-                  <p className="mt-0.5 font-semibold text-rose-800/90">
-                    {overview?.error || 'سجّل الدخول بحساب يملك دور super_admin أو admin أو support لفتح جميع الوظائف.'}
-                  </p>
+                  <p className="font-black text-sm">صلاحيات الحساب الحالي لا تسمح بإدارة اللوحة</p>
+                  <p className="mt-0.5 font-semibold text-rose-800/90">{overview.error}</p>
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                {!user ? (
-                  <button
-                    type="button"
-                    onClick={() => setAuthModalOpen(true)}
-                    className="rounded-xl bg-[#702BE8] px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#5B21B6]"
-                  >
-                    تسجيل دخول الإدارة
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await signOut();
-                      setAuthModalOpen(true);
-                    }}
-                    className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-rose-700"
-                  >
-                    تبديل الحساب
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => void handleLockGate()}
+                  className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-rose-700"
+                >
+                  إعادة فتح البوابة
+                </button>
               </div>
             </div>
           )}

@@ -19,6 +19,20 @@ export type AdminTab =
 
 export type NotifyFn = (msg: string, tone?: 'success' | 'error' | 'info') => void;
 
+export function adminHeaders(
+  accessToken: string | null,
+  extra?: Record<string, string>
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'ZarnixStore',
+    ...extra,
+  };
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  }
+  return headers;
+}
+
 export interface AdminOverviewData {
   configured: boolean;
   days?: number;

@@ -13,7 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { formatArabicDate } from '@/lib/format';
-import type { NotifyFn } from './admin-types';
+import { adminHeaders, type NotifyFn } from './admin-types';
 import {
   AdminPageHeader,
   ConfirmModal,
@@ -62,15 +62,12 @@ export function AdminReviewsSupportView({
   const [delReview, setDelReview] = useState<AdminReview | null>(null);
 
   const load = useCallback(async () => {
-    if (!isStaffReady || !accessToken) return;
+    if (!isStaffReady) return;
     setLoading(true);
     try {
       const res = await fetch('/api/admin/reviews-support', {
         credentials: 'include',
-        headers: {
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken),
       });
       const data = (await res.json().catch(() => ({}))) as {
         reviews?: AdminReview[];
@@ -97,17 +94,13 @@ export function AdminReviewsSupportView({
     ticketFilter === 'all' ? tickets : tickets.filter((t) => t.status === ticketFilter);
 
   const handleUpdateTicketStatus = async (ticketId: string, status: string) => {
-    if (!accessToken) return;
+    if (!isStaffReady) return;
     setBusyId(ticketId);
     try {
       const res = await fetch('/api/admin/reviews-support', {
         method: 'PATCH',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ kind: 'ticket_status', ticket_id: ticketId, status }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -124,17 +117,13 @@ export function AdminReviewsSupportView({
 
   const handleSendReply = async (ticketId: string) => {
     const body = replyText[ticketId]?.trim();
-    if (!body || !accessToken) return;
+    if (!body || !isStaffReady) return;
     setBusyId(ticketId);
     try {
       const res = await fetch('/api/admin/reviews-support', {
         method: 'PATCH',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           kind: 'ticket_reply',
           ticket_id: ticketId,
@@ -156,17 +145,13 @@ export function AdminReviewsSupportView({
   };
 
   const handleToggleReviewVisibility = async (r: AdminReview) => {
-    if (!accessToken) return;
+    if (!isStaffReady) return;
     setBusyId(r.id);
     try {
       const res = await fetch('/api/admin/reviews-support', {
         method: 'PATCH',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           kind: 'review_visibility',
           review_id: r.id,
@@ -186,16 +171,13 @@ export function AdminReviewsSupportView({
   };
 
   const deleteReview = async () => {
-    if (!delReview || !accessToken) return;
+    if (!delReview || !isStaffReady) return;
     setBusyId(delReview.id);
     try {
       const res = await fetch(`/api/admin/reviews-support?review_id=${encodeURIComponent(delReview.id)}`, {
         method: 'DELETE',
         credentials: 'include',
-        headers: {
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
@@ -447,23 +429,17 @@ export function AdminNotificationsView({
   const [sending, setSending] = useState(false);
 
   const load = useCallback(async () => {
-    if (!isStaffReady || !accessToken) return;
+    if (!isStaffReady) return;
     setLoading(true);
     try {
       const [nRes, uRes] = await Promise.all([
         fetch('/api/admin/notifications', {
           credentials: 'include',
-          headers: {
-            'X-Requested-With': 'ZarnixStore',
-            Authorization: `Bearer ${accessToken}`,
-          },
+          headers: adminHeaders(accessToken),
         }),
         fetch('/api/admin/users', {
           credentials: 'include',
-          headers: {
-            'X-Requested-With': 'ZarnixStore',
-            Authorization: `Bearer ${accessToken}`,
-          },
+          headers: adminHeaders(accessToken),
         }),
       ]);
       const data = (await nRes.json().catch(() => ({}))) as {
@@ -491,17 +467,13 @@ export function AdminNotificationsView({
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!accessToken) return;
+    if (!isStaffReady) return;
     setSending(true);
     try {
       const res = await fetch('/api/admin/notifications', {
         method: 'POST',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           target_mode: mode,
           ...(mode === 'single' ? { user_id: userId.trim() } : {}),

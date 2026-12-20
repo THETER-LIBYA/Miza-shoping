@@ -95,6 +95,13 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
+  if (!auth.userId) {
+    return NextResponse.json(
+      { error: 'لإرسال رد على تذاكر الدعم، يرجى تعيين مدير واحد على الأقل في قسم الأدوار والصلاحيات.' },
+      { status: 400 }
+    );
+  }
+
   const { error: msgErr } = await auth.supabase.from('support_messages').insert({
     ticket_id: parsed.data.ticket_id,
     sender_id: auth.userId,

@@ -14,6 +14,7 @@ import {
 import type { AppRole, IntegrationStatus } from '@/types/zarnix';
 import { formatArabicDate } from '@/lib/format';
 import {
+  adminHeaders,
   AUDIT_ACTION_AR,
   downloadCsv,
   ROLE_META,
@@ -71,24 +72,18 @@ export function AdminRolesView({
   const [revoking, setRevoking] = useState(false);
 
   const load = useCallback(async () => {
-    if (!isStaffReady || !accessToken) return;
+    if (!isStaffReady) return;
     setLoading(true);
     setLoadError(null);
     try {
       const [rRes, uRes] = await Promise.all([
         fetch('/api/admin/roles', {
           credentials: 'include',
-          headers: {
-            'X-Requested-With': 'ZarnixStore',
-            Authorization: `Bearer ${accessToken}`,
-          },
+          headers: adminHeaders(accessToken),
         }),
         fetch('/api/admin/users', {
           credentials: 'include',
-          headers: {
-            'X-Requested-With': 'ZarnixStore',
-            Authorization: `Bearer ${accessToken}`,
-          },
+          headers: adminHeaders(accessToken),
         }),
       ]);
       const data = (await rRes.json().catch(() => ({}))) as {
@@ -116,17 +111,13 @@ export function AdminRolesView({
 
   const handleAssign = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!accessToken) return;
+    if (!isStaffReady) return;
     setSaving(true);
     try {
       const res = await fetch('/api/admin/roles', {
         method: 'POST',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ user_id: targetUserId.trim(), role }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -143,16 +134,13 @@ export function AdminRolesView({
   };
 
   const handleRevoke = async () => {
-    if (!revokeTarget || !accessToken) return;
+    if (!revokeTarget || !isStaffReady) return;
     setRevoking(true);
     try {
       const res = await fetch(`/api/admin/roles?id=${encodeURIComponent(revokeTarget.id)}`, {
         method: 'DELETE',
         credentials: 'include',
-        headers: {
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
@@ -346,7 +334,7 @@ export function AdminAuditView({
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!isStaffReady || !accessToken) return;
+    if (!isStaffReady) return;
     setLoading(true);
     setErrorMsg(null);
     try {
@@ -354,10 +342,7 @@ export function AdminAuditView({
       if (tableFilter !== 'all') params.set('table', tableFilter);
       const res = await fetch(`/api/admin/settings?${params.toString()}`, {
         credentials: 'include',
-        headers: {
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken),
       });
       const data = (await res.json().catch(() => ({}))) as {
         auditLogs?: AdminAuditLog[];
@@ -502,15 +487,12 @@ export function AdminSettingsView({
   const [savingKey, setSavingKey] = useState<string | null>(null);
 
   const loadSettings = useCallback(async () => {
-    if (!isStaffReady || !accessToken) return;
+    if (!isStaffReady) return;
     setLoading(true);
     try {
       const res = await fetch('/api/admin/settings', {
         credentials: 'include',
-        headers: {
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken),
       });
       const data = (await res.json().catch(() => ({}))) as {
         settings?: Array<{ key: string; value: Record<string, unknown> }>;
@@ -554,8 +536,8 @@ export function AdminSettingsView({
   }, [loadSettings]);
 
   const saveKey = async (key: 'store_public' | 'payments_public' | 'policies_public', value: Record<string, unknown>) => {
-    if (!isStaffReady || !accessToken) {
-      onNotify('حفظ الإعدادات يتطلب ربط Supabase وتسجيل دخول المدير.', 'error');
+    if (!isStaffReady) {
+      onNotify('حفظ الإعدادات يتطلب ربط Supabase وفتح بوابة الإدارة.', 'error');
       return;
     }
     if (key === 'payments_public') {
@@ -571,11 +553,7 @@ export function AdminSettingsView({
       const res = await fetch('/api/admin/settings', {
         method: 'PATCH',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ key, value }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };

@@ -37,16 +37,20 @@ export async function GET(req: NextRequest) {
       .select('id', { count: 'exact', head: true })
       .eq('severity', 'critical')
       .gte('created_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()),
-    auth.supabase
-      .from('notification_preferences')
-      .select('require_biometric_for_admin')
-      .eq('user_id', auth.userId)
-      .maybeSingle(),
-    auth.supabase
-      .from('user_passkeys')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', auth.userId)
-      .is('revoked_at', null),
+    auth.userId
+      ? auth.supabase
+          .from('notification_preferences')
+          .select('require_biometric_for_admin')
+          .eq('user_id', auth.userId)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    auth.userId
+      ? auth.supabase
+          .from('user_passkeys')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', auth.userId)
+          .is('revoked_at', null)
+      : Promise.resolve({ count: 0 }),
   ]);
 
   const migrationReady = !eventsRes.error;

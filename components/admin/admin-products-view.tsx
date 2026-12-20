@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import type { Category, DeliveryType, Product } from '@/types/zarnix';
 import { calcDiscountPercent, formatLYD, getDeliveryTypeMeta } from '@/lib/format';
-import { downloadCsv, type AdminProductRow, type NotifyFn } from './admin-types';
+import { adminHeaders, downloadCsv, type AdminProductRow, type NotifyFn } from './admin-types';
 import {
   AdminPageHeader,
   ConfirmModal,
@@ -113,15 +113,12 @@ export function AdminProductsView({
   const [acting, setActing] = useState(false);
 
   const loadProducts = useCallback(async () => {
-    if (!isStaffReady || !accessToken) return;
+    if (!isStaffReady) return;
     setLoading(true);
     try {
       const res = await fetch('/api/admin/products', {
         credentials: 'include',
-        headers: {
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken),
       });
       const data = (await res.json().catch(() => ({}))) as { items?: AdminProductRow[]; error?: string };
       if (!res.ok) {
@@ -229,8 +226,8 @@ export function AdminProductsView({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isStaffReady || !accessToken) {
-      onNotify('حفظ المنتجات يتطلب ربط Supabase وتسجيل دخول المدير.', 'error');
+    if (!isStaffReady) {
+      onNotify('حفظ المنتجات يتطلب ربط Supabase وفتح بوابة الإدارة.', 'error');
       return;
     }
     const cleanSlug = form.slug
@@ -286,11 +283,7 @@ export function AdminProductsView({
       const res = await fetch('/api/admin/products', {
         method: form.id ? 'PATCH' : 'POST',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -308,18 +301,14 @@ export function AdminProductsView({
   };
 
   const togglePublish = async (p: AdminProductRow) => {
-    if (!isStaffReady || !accessToken) {
-      onNotify('تتطلب العملية ربط Supabase وتسجيل دخول المدير.', 'error');
+    if (!isStaffReady) {
+      onNotify('تتطلب العملية ربط Supabase وفتح بوابة الإدارة.', 'error');
       return;
     }
     const res = await fetch('/api/admin/products', {
       method: 'PATCH',
       credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'ZarnixStore',
-        Authorization: `Bearer ${accessToken}`,
-      },
+      headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
       body: JSON.stringify({ id: p.id, is_published: !p.is_published }),
     });
     const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -333,7 +322,7 @@ export function AdminProductsView({
   };
 
   const handleConfirmArchive = async () => {
-    if (!confirmTarget || !accessToken) return;
+    if (!confirmTarget || !isStaffReady) return;
     setActing(true);
     try {
       const res = await fetch(
@@ -341,10 +330,7 @@ export function AdminProductsView({
         {
           method: 'DELETE',
           credentials: 'include',
-          headers: {
-            'X-Requested-With': 'ZarnixStore',
-            Authorization: `Bearer ${accessToken}`,
-          },
+          headers: adminHeaders(accessToken),
         }
       );
       const data = (await res.json().catch(() => ({}))) as { error?: string };
