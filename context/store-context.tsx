@@ -1,0 +1,566 @@
+'use client';
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import type {
+  AccountSection,
+  AppTab,
+  Banner,
+  CartEntry,
+  Category,
+  IntegrationStatus,
+  NotificationItem,
+  Order,
+  Product,
+  UserProfile,
+  WalletAccount,
+  WalletLedgerEntry,
+} from '@/types/zarnix';
+import {
+  INITIAL_BANNERS,
+  INITIAL_CATEGORIES,
+  INITIAL_PRODUCTS,
+} from '@/lib/catalog-data';
+import {
+  clearInMemoryAuth,
+  getSupabaseBrowserClient,
+} from '@/lib/supabase/client';
+import { clearServiceWorkerCaches } from '@/components/pwa/sw-registrar';
+import { playNotificationChime } from '@/lib/biometrics-client';
+
+interface ToastState {
+  message: string;
+  tone: 'info' | 'success' | 'error';
+}
+
+interface StoreContextValue {
+  // Catalog
+  categories: Category[];
+  products: Product[];
+  banners: Banner[];
+  catalogLoading: boolean;
+  refreshCatalog: () => Promise<void>;
+
+  // Navigation state (App Shell)
+  activeTab: AppTab;
+  setActiveTab: (tab: AppTab) => void;
+  accountSection: AccountSection;
+  setAccountSection: (section: AccountSection) => void;
+  selectedCategoryId: string | null;
+  setSelectedCategoryId: (id: string | null) => void;
+  selectedDeliveryFilter: string | null;
+  setSelectedDeliveryFilter: (val: string | null) => void;
+  searchOpen: boolean;
+  setSearchOpen: (open: boolean) => void;
+
+  // Cart & Favorites
+  cart: CartEntry[];
+  favorites: string[];
+  addToCart: (product: Product) => void;
+  removeFromCart: (productId: string) => void;
+  updateCartQty: (productId: string, qty: number) => void;
+  clearCart: () => void;
+  toggleFavorite: (productId: string) => void;
+  isFavorite: (productId: string) => boolean;
+  cartCount: number;
+  cartSubtotal: number;
+
+  // Auth & User Data (REAL Supabase only, zero fake login!)
+  user: UserProfile | null;
+  accessToken: string | null;
+  wallet: WalletAccount | null;
+  ledger: WalletLedgerEntry[];
+  orders: Order[];
+  notifications: NotificationItem[];
+  unreadNotifications: number;
+  authModalOpen: boolean;
+  setAuthModalOpen: (open: boolean) => void;
+  applySession: (accessToken: string, userId?: string) => Promise<void>;
+  signOut: () => Promise<void>;
+  refreshUserData: () => Promise<void>;
+  markNotificationRead: (id: string) => Promise<void>;
+
+  // Integration readiness
+  status: IntegrationStatus;
+
+  // Toast
+  toast: ToastState | null;
+  showToast: (message: string, tone?: 'info' | 'success' | 'error') => void;
+}
+
+const StoreContext = createContext<StoreContextValue | null>(null);
+
+const DEFAULT_STATUS: IntegrationStatus = {
+  supabaseConfigured: false,
+  resalaConfigured: false,
+  mypayConfigured: false,
+  enabledPaymentMethods: [],
+  missingEnvVars: [],
+};
+
+export function StoreProvider({ children }: { children: React.ReactNode }) {
+  const [categories, setCategories] = useState<Category[]>(INITIAL_CATEGORIES);
+  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
+  const [banners, setBanners] = useState<Banner[]>(INITIAL_BANNERS);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<AppTab>('home');
+  const [accountSection, setAccountSection] = useState<AccountSection>('overview');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
+  const [selectedDeliveryFilter, setSelectedDeliveryFilter] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  const [cart, setCart] = useState<CartEntry[]>([]);
+  const [favorites, setFavorites] = useState<string[]>([]);
+
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [wallet, setWallet] = useState<WalletAccount | null>(null);
+  const [ledger, setLedger] = useState<WalletLedgerEntry[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+
+  const [status, setStatus] = useState<IntegrationStatus>(DEFAULT_STATUS);
+  const [toast, setToast] = useState<ToastState | null>(null);
+
+  const showToast = useCallback(
+    (message: string, tone: 'info' | 'success' | 'error' = 'info') => {
+      setToast({ message, tone });
+      window.setTimeout(() => {
+        setToast((prev) => (prev?.message === message ? null : prev));
+      }, 3600);
+    },
+    []
+  );
+
+  // Zero browser storage: cart & favorites remain strictly in React memory for maximum security.
+  // Fetch server readiness status (no secrets exposed)
+  useEffect(() => {
+    fetch('/api/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) setStatus(data as IntegrationStatus);
+      })
+      .catch(() => {});
+  }, []);
+
+  const loadUserRecords = useCallback(async (uid: string) => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    const [profileRes, rolesRes, walletRes, ledgerRes, ordersRes, notifRes] =
+      await Promise.all([
+        supabase.from('profiles').select('id, full_name, phone, email').eq('id', uid).single(),
+        supabase.from('user_roles').select('role').eq('user_id', uid),
+        supabase.from('wallet_accounts').select('*').eq('user_id', uid).single(),
+        supabase
+          .from('wallet_ledger')
+          .select('*')
+          .eq('user_id', uid)
+          .order('created_at', { ascending: false })
+          .limit(40),
+        supabase
+          .from('orders')
+          .select('*, order_items(*)')
+          .eq('user_id', uid)
+          .order('created_at', { ascending: false })
+          .limit(30),
+        supabase
+          .from('notifications')
+          .select('*')
+          .eq('user_id', uid)
+          .order('created_at', { ascending: false })
+          .limit(30),
+      ]);
+
+    if (profileRes.data) {
+      setUser({
+        id: profileRes.data.id,
+        full_name: profileRes.data.full_name || 'عميل ميزا شوب',
+        phone: profileRes.data.phone || '',
+        email: profileRes.data.email || undefined,
+        roles: (rolesRes.data ?? []).map((r) => r.role),
+      });
+    }
+    if (walletRes.data) {
+      setWallet({
+        id: walletRes.data.id,
+        user_id: walletRes.data.user_id,
+        currency: 'LYD',
+        balance: Number(walletRes.data.balance ?? 0),
+        total_deposited: Number(walletRes.data.total_deposited ?? 0),
+        total_spent: Number(walletRes.data.total_spent ?? 0),
+      });
+    }
+    if (ledgerRes.data) setLedger(ledgerRes.data as WalletLedgerEntry[]);
+    if (ordersRes.data) {
+      setOrders(
+        ordersRes.data.map((o) => ({
+          ...o,
+          items: (o as unknown as { order_items: Order['items'] }).order_items ?? [],
+        })) as Order[]
+      );
+    }
+    if (notifRes.data) setNotifications(notifRes.data as NotificationItem[]);
+  }, []);
+
+  const fetchCatalogRows = useCallback(async () => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return null;
+    const [catRes, bnRes, prodRes] = await Promise.all([
+      supabase.from('categories').select('*').eq('is_active', true).order('sort_order'),
+      supabase.from('banners').select('*').eq('is_active', true).order('sort_order'),
+      supabase
+        .from('products')
+        .select('*, product_media(*), product_specs(*), product_deliverables(*)')
+        .eq('is_published', true)
+        .eq('is_archived', false)
+        .order('created_at', { ascending: false }),
+    ]);
+
+    const nextCategories = catRes.data ? (catRes.data as Category[]) : null;
+    const nextBanners = bnRes.data ? (bnRes.data as Banner[]) : null;
+    const nextProducts = prodRes.data
+      ? prodRes.data.map((p) => {
+          const raw = p as Record<string, unknown>;
+          const dels = (raw.product_deliverables as Product['deliverables']) ?? [];
+          return {
+            ...p,
+            media: (raw.product_media as Product['media']) ?? [],
+            specs: (raw.product_specs as Product['specs']) ?? [],
+            deliverables: dels.filter((d) => d.kind === 'deliverable'),
+            features: dels.filter((d) => d.kind === 'feature'),
+            highlights: dels
+              .filter((d) => d.kind === 'highlight')
+              .map((d) => ({ label_ar: d.label_ar, icon_key: d.icon_key })),
+          } as Product;
+        })
+      : null;
+
+    return { nextCategories, nextBanners, nextProducts };
+  }, []);
+
+  const loadCatalog = useCallback(async () => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    setCatalogLoading(true);
+    try {
+      const result = await fetchCatalogRows();
+      if (result?.nextCategories) setCategories(result.nextCategories);
+      if (result?.nextBanners) setBanners(result.nextBanners);
+      if (result?.nextProducts) setProducts(result.nextProducts);
+    } finally {
+      setCatalogLoading(false);
+    }
+  }, [fetchCatalogRows]);
+
+  // Load live Supabase catalog & session if configured
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    let cancelled = false;
+    fetchCatalogRows()
+      .then((result) => {
+        if (cancelled || !result) return;
+        if (result.nextCategories) setCategories(result.nextCategories);
+        if (result.nextBanners) setBanners(result.nextBanners);
+        if (result.nextProducts) setProducts(result.nextProducts);
+      })
+      .catch(() => {});
+
+    // Restore session strictly from HttpOnly server cookies (zero browser storage)
+    fetch('/api/auth/session', {
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'ZarnixStore' },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { authenticated?: boolean; access_token?: string; user?: { id: string } } | null) => {
+        if (!cancelled && data?.authenticated && data.access_token && data.user?.id) {
+          setAccessToken(data.access_token);
+          void loadUserRecords(data.user.id);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchCatalogRows, loadUserRecords]);
+
+  // Realtime notifications & wallet updates when signed in
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase || !user?.id) return;
+
+    const channel = supabase
+      .channel(`zarnix-user-${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${user.id}` },
+        (payload) => {
+          playNotificationChime();
+          const title = (payload.new as { title_ar?: string } | null)?.title_ar;
+          if (title) showToast(title, 'info');
+          void loadUserRecords(user.id);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'notifications', filter: `user_id=eq.${user.id}` },
+        () => void loadUserRecords(user.id)
+      )
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'wallet_accounts', filter: `user_id=eq.${user.id}` },
+        () => void loadUserRecords(user.id)
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [user?.id, loadUserRecords, showToast]);
+
+  const applySession = useCallback(
+    async (newAccessToken: string, userId?: string) => {
+      setAccessToken(newAccessToken);
+      if (userId) {
+        await loadUserRecords(userId);
+        return;
+      }
+      const res = await fetch('/api/auth/session', {
+        credentials: 'include',
+        headers: { 'X-Requested-With': 'ZarnixStore' },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { authenticated?: boolean; user?: { id: string } };
+        if (data.authenticated && data.user?.id) {
+          await loadUserRecords(data.user.id);
+        }
+      }
+    },
+    [loadUserRecords]
+  );
+
+  const signOut = useCallback(async () => {
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'ZarnixStore' },
+    }).catch(() => {});
+    clearInMemoryAuth();
+    await clearServiceWorkerCaches();
+    setUser(null);
+    setAccessToken(null);
+    setWallet(null);
+    setLedger([]);
+    setOrders([]);
+    setNotifications([]);
+    showToast('تم تسجيل الخروج بنجاح', 'info');
+  }, [showToast]);
+
+  const refreshUserData = useCallback(async () => {
+    if (user) await loadUserRecords(user.id);
+  }, [user, loadUserRecords]);
+
+  const markNotificationRead = useCallback(async (id: string) => {
+    const res = await fetch('/api/notifications', {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ZarnixStore' },
+      body: JSON.stringify({ id }),
+    });
+    if (res.ok) {
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
+    }
+  }, []);
+
+  const addToCart = useCallback(
+    (product: Product) => {
+      if (product.is_unique_asset && product.is_sold) {
+        showToast('هذا المشروع القائم تم بيعه بالفعل.', 'error');
+        return;
+      }
+      setCart((prev) => {
+        const exists = prev.find((i) => i.product.id === product.id);
+        if (exists) {
+          if (!product.allow_multiple_qty || product.is_unique_asset) {
+            showToast('المنتج مضاف بالفعل إلى السلة', 'info');
+            return prev;
+          }
+          showToast('تمت زيادة الكمية في السلة', 'success');
+          return prev.map((i) =>
+            i.product.id === product.id ? { ...i, quantity: i.quantity + 1 } : i
+          );
+        }
+        showToast(`تمت إضافة "${product.title_ar}" إلى السلة`, 'success');
+        return [...prev, { product, quantity: 1 }];
+      });
+    },
+    [showToast]
+  );
+
+  const removeFromCart = useCallback((productId: string) => {
+    setCart((prev) => prev.filter((i) => i.product.id !== productId));
+  }, []);
+
+  const updateCartQty = useCallback((productId: string, qty: number) => {
+    if (qty < 1) return;
+    setCart((prev) =>
+      prev.map((i) =>
+        i.product.id === productId && i.product.allow_multiple_qty && !i.product.is_unique_asset
+          ? { ...i, quantity: Math.min(20, qty) }
+          : i
+      )
+    );
+  }, []);
+
+  const clearCart = useCallback(() => setCart([]), []);
+
+  const toggleFavorite = useCallback(
+    (productId: string) => {
+      setFavorites((prev) => {
+        const exists = prev.includes(productId);
+        showToast(exists ? 'تمت الإزالة من المفضلة' : 'تمت الإضافة إلى المفضلة', 'info');
+        return exists ? prev.filter((id) => id !== productId) : [...prev, productId];
+      });
+    },
+    [showToast]
+  );
+
+  const isFavorite = useCallback(
+    (productId: string) => favorites.includes(productId),
+    [favorites]
+  );
+
+  const cartCount = useMemo(
+    () => cart.reduce((acc, item) => acc + item.quantity, 0),
+    [cart]
+  );
+  const cartSubtotal = useMemo(
+    () => cart.reduce((acc, item) => acc + item.product.price_lyd * item.quantity, 0),
+    [cart]
+  );
+  const unreadNotifications = useMemo(
+    () => notifications.filter((n) => !n.is_read).length,
+    [notifications]
+  );
+
+  const value = useMemo<StoreContextValue>(
+    () => ({
+      categories,
+      products,
+      banners,
+      catalogLoading,
+      refreshCatalog: loadCatalog,
+      activeTab,
+      setActiveTab,
+      accountSection,
+      setAccountSection,
+      selectedCategoryId,
+      setSelectedCategoryId,
+      selectedDeliveryFilter,
+      setSelectedDeliveryFilter,
+      searchOpen,
+      setSearchOpen,
+      cart,
+      favorites,
+      addToCart,
+      removeFromCart,
+      updateCartQty,
+      clearCart,
+      toggleFavorite,
+      isFavorite,
+      cartCount,
+      cartSubtotal,
+      user,
+      accessToken,
+      wallet,
+      ledger,
+      orders,
+      notifications,
+      unreadNotifications,
+      authModalOpen,
+      setAuthModalOpen,
+      applySession,
+      signOut,
+      refreshUserData,
+      markNotificationRead,
+      status,
+      toast,
+      showToast,
+    }),
+    [
+      categories,
+      products,
+      banners,
+      catalogLoading,
+      loadCatalog,
+      activeTab,
+      accountSection,
+      selectedCategoryId,
+      selectedDeliveryFilter,
+      searchOpen,
+      cart,
+      favorites,
+      addToCart,
+      removeFromCart,
+      updateCartQty,
+      clearCart,
+      toggleFavorite,
+      isFavorite,
+      cartCount,
+      cartSubtotal,
+      user,
+      accessToken,
+      wallet,
+      ledger,
+      orders,
+      notifications,
+      unreadNotifications,
+      authModalOpen,
+      applySession,
+      signOut,
+      refreshUserData,
+      markNotificationRead,
+      status,
+      toast,
+      showToast,
+    ]
+  );
+
+  return (
+    <StoreContext.Provider value={value}>
+      {children}
+      {toast && (
+        <div className="fixed bottom-24 left-1/2 z-[70] -translate-x-1/2 px-4 w-full max-w-md pointer-events-none">
+          <div
+            className={`mx-auto w-fit max-w-full rounded-2xl px-4 py-2.5 text-xs font-bold text-white shadow-xl backdrop-blur-md ${
+              toast.tone === 'success'
+                ? 'bg-[#1DBB87]'
+                : toast.tone === 'error'
+                ? 'bg-[#E04868]'
+                : 'bg-[#17183F]'
+            }`}
+          >
+            {toast.message}
+          </div>
+        </div>
+      )}
+    </StoreContext.Provider>
+  );
+}
+
+export function useStore(): StoreContextValue {
+  const ctx = useContext(StoreContext);
+  if (!ctx) throw new Error('useStore must be used inside StoreProvider');
+  return ctx;
+}

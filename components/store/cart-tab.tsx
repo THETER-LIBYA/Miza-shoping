@@ -1,0 +1,310 @@
+'use client';
+
+import React, { useState } from 'react';
+import Link from 'next/link';
+import { Loader2, Minus, Plus, ShoppingCart, Tag, Trash2, Wallet } from 'lucide-react';
+import { useStore } from '@/context/store-context';
+import { formatLYD, getDeliveryTypeMeta } from '@/lib/format';
+import { verifyBiometricStepUp } from '@/lib/biometrics-client';
+
+export function CartTab() {
+  const {
+    cart,
+    cartSubtotal,
+    removeFromCart,
+    updateCartQty,
+    clearCart,
+    user,
+    accessToken,
+    wallet,
+    setAuthModalOpen,
+    setActiveTab,
+    setAccountSection,
+    refreshUserData,
+    showToast,
+  } = useStore();
+
+  const [couponCode, setCouponCode] = useState('');
+  const [couponDiscount, setCouponDiscount] = useState(0);
+  const [appliedCode, setAppliedCode] = useState<string | null>(null);
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [checkoutLoading, setCheckoutLoading] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+
+  const total = Math.max(0, cartSubtotal - couponDiscount);
+
+  const handleApplyCoupon = async () => {
+    if (!couponCode.trim()) return;
+    setCouponLoading(true);
+    setCheckoutError(null);
+    try {
+      const res = await fetch('/api/orders/validate-coupon', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: couponCode.trim(), subtotal_lyd: cartSubtotal }),
+      });
+      const data = (await res.json()) as { ok?: boolean; code?: string; discount_lyd?: number; error?: string };
+      if (!res.ok || !data.ok) {
+        showToast(data.error || 'تعذر تطبيق الكوبون', 'error');
+        return;
+      }
+      setCouponDiscount(data.discount_lyd ?? 0);
+      setAppliedCode(data.code ?? couponCode.trim());
+      showToast('تم تطبيق كوبون الخصم', 'success');
+    } catch {
+      showToast('تعذر التحقق من الكوبون حالياً', 'error');
+    } finally {
+      setCouponLoading(false);
+    }
+  };
+
+  const handleCheckout = async (retryAfterStepUp = false) => {
+    setCheckoutError(null);
+    if (!user || !accessToken) {
+      setAuthModalOpen(true);
+      return;
+    }
+
+    setCheckoutLoading(true);
+    try {
+      const res = await fetch('/api/orders/purchase', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'ZarnixStore',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          items: cart.map((c) => ({ product_id: c.product.id, quantity: c.quantity })),
+          coupon_code: appliedCode,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        code?: string;
+        result?: { order_number?: string };
+      };
+      if (res.status === 428 && data.code === 'BIOMETRIC_STEP_UP_REQUIRED' && !retryAfterStepUp) {
+        const stepUp = await verifyBiometricStepUp('wallet');
+        if (!stepUp.ok) {
+          setCheckoutError(stepUp.error || 'مطلوب تأكيد الهوية بالبصمة لإتمام الشراء.');
+          return;
+        }
+        await handleCheckout(true);
+        return;
+      }
+      if (!res.ok) {
+        setCheckoutError(data.error || 'تعذر إتمام عملية الشراء.');
+        if (data.code === 'INSUFFICIENT_BALANCE') {
+          showToast('الرصيد غير كافٍ، يمكنك شحن المحفظة الآن.', 'error');
+        }
+        return;
+      }
+      clearCart();
+      setAppliedCode(null);
+      setCouponDiscount(0);
+      await refreshUserData();
+      showToast(
+        `تم إنشاء الطلب ${data.result?.order_number ?? ''} بنجاح`,
+        'success'
+      );
+      setAccountSection('orders');
+      setActiveTab('account');
+    } catch {
+      setCheckoutError('تعذر الاتصال بالخادم لإتمام الطلب.');
+    } finally {
+      setCheckoutLoading(false);
+    }
+  };
+
+  if (cart.length === 0) {
+    return (
+      <div className="px-4 pb-8">
+        <h1 className="text-[22px] font-black text-[#17183F] mb-4">سلة التسوق</h1>
+        <div className="z-glass-card rounded-[26px] p-10 text-center">
+          <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-3xl bg-[#EFEAFE] text-[#702BE8]">
+            <ShoppingCart className="h-8 w-8" />
+          </div>
+          <h2 className="text-base font-black text-[#17183F]">سلة التسوق فارغة</h2>
+          <p className="mt-1 text-xs text-[#656583]">
+            استعرض المنتجات والحلول الرقمية وأضف ما يناسب مشروعك إلى السلة.
+          </p>
+          <button
+            type="button"
+            onClick={() => setActiveTab('categories')}
+            className="mt-5 rounded-full z-btn-primary px-6 py-3 text-xs font-extrabold text-white"
+          >
+            تصفح المتجر الآن
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const walletInsufficient = user && (wallet?.balance ?? 0) < total;
+
+  return (
+    <div className="space-y-4 px-4 pb-10">
+      <div className="flex items-center justify-between">
+        <h1 className="text-[22px] font-black text-[#17183F]">
+          سلة التسوق <span className="text-sm font-bold text-[#702BE8]">({cart.length})</span>
+        </h1>
+        <button
+          type="button"
+          onClick={clearCart}
+          className="text-xs font-bold text-[#E04868]"
+        >
+          تفريغ السلة
+        </button>
+      </div>
+
+      {/* Cart Items */}
+      <div className="space-y-3">
+        {cart.map(({ product, quantity }) => (
+          <div
+            key={product.id}
+            className="z-glass-card flex items-center gap-3 rounded-[22px] p-3"
+          >
+            <Link href={`/products/${product.slug}`} className="shrink-0">
+              <img
+                src={product.thumbnail_url}
+                alt={product.title_ar}
+                referrerPolicy="no-referrer"
+                className="h-20 w-24 rounded-2xl object-cover bg-[#EFEAFE]"
+              />
+            </Link>
+            <div className="min-w-0 flex-1">
+              <Link href={`/products/${product.slug}`}>
+                <h3 className="text-sm font-extrabold text-[#17183F] truncate">
+                  {product.title_ar}
+                </h3>
+              </Link>
+              <p className="text-[11px] text-[#656583] mt-0.5">
+                {getDeliveryTypeMeta(product.delivery_type).short_ar}
+                {product.is_unique_asset ? ' · نسخة واحدة فقط' : ''}
+              </p>
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <span className="text-sm font-black text-[#5B24DC] tabular-nums">
+                  {formatLYD(product.price_lyd * quantity)}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {product.allow_multiple_qty && !product.is_unique_asset && (
+                    <div className="flex items-center rounded-xl bg-[#F4F0FC] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => updateCartQty(product.id, quantity - 1)}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg text-[#17183F]"
+                      >
+                        <Minus className="h-3.5 w-3.5" />
+                      </button>
+                      <span className="w-6 text-center text-xs font-black tabular-nums">
+                        {quantity}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateCartQty(product.id, quantity + 1)}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg text-[#17183F]"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="إزالة"
+                    onClick={() => removeFromCart(product.id)}
+                    className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FEE2E2]/80 text-[#B91C1C]"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Coupon */}
+      <div className="z-glass-card rounded-[22px] p-3.5">
+        <div className="flex items-center gap-2">
+          <Tag className="h-4 w-4 text-[#702BE8] shrink-0" />
+          <input
+            type="text"
+            value={couponCode}
+            onChange={(e) => setCouponCode(e.target.value)}
+            placeholder="لديك كوبون خصم؟"
+            className="w-full bg-transparent text-xs font-bold text-[#17183F] outline-none placeholder:text-[#8A8AA6]"
+          />
+          <button
+            type="button"
+            disabled={couponLoading}
+            onClick={handleApplyCoupon}
+            className="shrink-0 rounded-xl bg-[#EFEAFE] px-3.5 py-2 text-xs font-extrabold text-[#4F20C7]"
+          >
+            {couponLoading ? '...' : 'تطبيق'}
+          </button>
+        </div>
+      </div>
+
+      {/* Summary & Wallet Checkout */}
+      <div className="z-glass-card rounded-[24px] p-4 space-y-2.5 text-sm">
+        <div className="flex justify-between text-[#656583] text-xs font-semibold">
+          <span>المجموع الفرعي</span>
+          <span className="tabular-nums">{formatLYD(cartSubtotal)}</span>
+        </div>
+        {couponDiscount > 0 && (
+          <div className="flex justify-between text-[#0E7A58] text-xs font-bold">
+            <span>خصم الكوبون ({appliedCode})</span>
+            <span className="tabular-nums">-{formatLYD(couponDiscount)}</span>
+          </div>
+        )}
+        <div className="flex justify-between border-t border-[#702BE8]/10 pt-2.5 font-black text-[#17183F]">
+          <span>الإجمالي المطلوب</span>
+          <span className="text-lg text-[#5B24DC] tabular-nums">{formatLYD(total)}</span>
+        </div>
+
+        <div className="flex items-center justify-between rounded-2xl bg-[#F4F0FC] px-3.5 py-2.5 text-xs">
+          <span className="flex items-center gap-1.5 font-bold text-[#17183F]">
+            <Wallet className="h-4 w-4 text-[#702BE8]" />
+            رصيد محفظتك الحالي
+          </span>
+          <span className="font-black text-[#4F20C7] tabular-nums">
+            {user ? formatLYD(wallet?.balance ?? 0) : 'غير مسجل'}
+          </span>
+        </div>
+
+        {checkoutError && (
+          <p className="rounded-xl bg-[#FEE2E2] px-3 py-2.5 text-xs font-bold text-[#B91C1C]">
+            {checkoutError}
+          </p>
+        )}
+
+        {walletInsufficient ? (
+          <button
+            type="button"
+            onClick={() => {
+              setAccountSection('wallet');
+              setActiveTab('account');
+            }}
+            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-[#F59E0B] to-[#FFBD35] text-sm font-black text-[#17183F] shadow-md"
+          >
+            <Wallet className="h-4 w-4" />
+            <span>رصيدك غير كافٍ — اشحن المحفظة</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={checkoutLoading}
+            onClick={() => void handleCheckout()}
+            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl z-btn-buy text-sm font-extrabold text-white transition active:scale-[0.98] disabled:opacity-60"
+          >
+            {checkoutLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+            <span>{user ? 'إتمام الشراء من المحفظة' : 'تسجيل الدخول لإتمام الشراء'}</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

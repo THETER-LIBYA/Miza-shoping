@@ -1,0 +1,356 @@
+'use client';
+
+import React, { useState } from 'react';
+import {
+  ArrowRight,
+  Bell,
+  ChevronLeft,
+  Download,
+  ExternalLink,
+  FileText,
+  Fingerprint,
+  Headphones,
+  Heart,
+  LogOut,
+  MessageSquare,
+  Package,
+  User,
+  Wallet,
+} from 'lucide-react';
+import { useStore } from '@/context/store-context';
+import { WalletPanel } from './wallet-panel';
+import { NotificationsCenter } from './notifications-center';
+import { SecurityCenterPanel } from './security-center-panel';
+import { EditProfilePanel, SupportPanel } from './profile-support-panels';
+import { PWAInstallButton } from '@/components/pwa/pwa-install-button';
+import {
+  formatArabicDate,
+  formatLYD,
+  getOrderStatusLabel,
+  isSafeHttpUrl,
+} from '@/lib/format';
+
+export function AccountTab() {
+  const {
+    user,
+    accessToken,
+    wallet,
+    orders,
+    unreadNotifications,
+    accountSection,
+    setAccountSection,
+    setAuthModalOpen,
+    setActiveTab,
+    signOut,
+    showToast,
+  } = useStore();
+
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  const handleDownload = async (orderItemId: string) => {
+    if (!accessToken) return;
+    setDownloadingId(orderItemId);
+    try {
+      const res = await fetch('/api/deliveries/signed-url', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'ZarnixStore',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ order_item_id: orderItemId }),
+      });
+      const data = (await res.json()) as { signed_url?: string; error?: string };
+      if (!res.ok || !data.signed_url) {
+        showToast(data.error || 'تعذر تجهيز رابط التنزيل', 'error');
+        return;
+      }
+      if (isSafeHttpUrl(data.signed_url)) {
+        window.location.assign(data.signed_url);
+      }
+    } catch {
+      showToast('حدث خطأ أثناء جلب الملف', 'error');
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
+  if (accountSection !== 'overview') {
+    return (
+      <div className="space-y-4 px-4 pb-10">
+        <button
+          type="button"
+          onClick={() => setAccountSection('overview')}
+          className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-xs font-extrabold text-[#17183F] shadow-sm border border-[#702BE8]/15"
+        >
+          <ArrowRight className="h-4 w-4 text-[#702BE8]" />
+          <span>العودة إلى حسابي</span>
+        </button>
+
+        {accountSection === 'wallet' && <WalletPanel />}
+
+        {accountSection === 'orders' && (
+          <div className="space-y-3">
+            <h2 className="text-lg font-black text-[#17183F]">مشترياتي وطلباتي</h2>
+            {!user ? (
+              <div className="z-glass-card rounded-[24px] p-8 text-center">
+                <p className="text-sm font-bold text-[#17183F]">سجّل دخولك لعرض طلباتك ومشترياتك</p>
+                <button
+                  type="button"
+                  onClick={() => setAuthModalOpen(true)}
+                  className="mt-4 rounded-full z-btn-primary px-6 py-2.5 text-xs font-bold text-white"
+                >
+                  تسجيل الدخول
+                </button>
+              </div>
+            ) : orders.length === 0 ? (
+              <div className="z-glass-card rounded-[24px] p-8 text-center">
+                <Package className="mx-auto h-10 w-10 text-[#9D8CE0]" />
+                <p className="mt-2 text-sm font-bold text-[#17183F]">لا توجد طلبات حتى الآن</p>
+              </div>
+            ) : (
+              orders.map((order) => {
+                const st = getOrderStatusLabel(order.status);
+                return (
+                  <div key={order.id} className="z-glass-card rounded-[24px] p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-black text-[#17183F] tabular-nums">
+                          طلب #{order.order_number}
+                        </p>
+                        <p className="text-[10px] text-[#656583]">{formatArabicDate(order.created_at)}</p>
+                      </div>
+                      <span className={`rounded-full px-3 py-1 text-[10px] font-bold ${st.tone}`}>
+                        {st.label_ar}
+                      </span>
+                    </div>
+                    <div className="space-y-2 border-t border-[#702BE8]/10 pt-2.5">
+                      {order.items.map((item) => (
+                        <div key={item.id} className="rounded-2xl bg-[#F7F4FE] p-3 text-xs space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-extrabold text-[#17183F]">{item.title_snapshot}</span>
+                            <span className="font-black text-[#5B24DC] tabular-nums">
+                              {formatLYD(item.unit_price_lyd * item.quantity)}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#656583]">
+                            حالة التسليم: <strong>{getOrderStatusLabel(item.delivery_status).label_ar}</strong>
+                          </p>
+                          {item.hosting_expires_at && (
+                            <p className="text-[11px] font-bold text-[#1D5BB8]">
+                              تاريخ انتهاء الاستضافة: {formatArabicDate(item.hosting_expires_at)}
+                            </p>
+                          )}
+                          {item.admin_access_notes && (
+                            <p className="rounded-xl bg-white p-2 text-[11px] text-[#17183F] border border-[#702BE8]/10">
+                              بيانات التسليم: {item.admin_access_notes}
+                            </p>
+                          )}
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {item.storage_file_path && (
+                              <button
+                                type="button"
+                                disabled={downloadingId === item.id}
+                                onClick={() => handleDownload(item.id)}
+                                className="inline-flex items-center gap-1 rounded-xl bg-[#702BE8] px-3 py-1.5 text-[11px] font-bold text-white"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                                <span>{downloadingId === item.id ? 'جارٍ التجهيز...' : 'تنزيل الملفات'}</span>
+                              </button>
+                            )}
+                            {item.live_site_url && isSafeHttpUrl(item.live_site_url) && (
+                              <a
+                                href={item.live_site_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-xl bg-white border border-[#702BE8]/20 px-3 py-1.5 text-[11px] font-bold text-[#4F20C7]"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                                <span>فتح الموقع</span>
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setAccountSection('support')}
+                              className="inline-flex items-center gap-1 rounded-xl bg-white border border-[#702BE8]/15 px-3 py-1.5 text-[11px] font-bold text-[#656583]"
+                            >
+                              <MessageSquare className="h-3.5 w-3.5 text-[#702BE8]" />
+                              <span>مساعدة بخصوص الطلب</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {accountSection === 'notifications' && <NotificationsCenter />}
+
+        {accountSection === 'security' && <SecurityCenterPanel />}
+
+        {accountSection === 'profile' && <EditProfilePanel />}
+
+        {accountSection === 'support' && <SupportPanel />}
+
+        {accountSection === 'policies' && (
+          <div className="z-glass-card rounded-[24px] p-5 space-y-3 text-xs text-[#656583] leading-relaxed">
+            <h2 className="text-lg font-black text-[#17183F]">سياسة الخصوصية والشروط</h2>
+            <p>
+              يتم تسليم المنتجات الرقمية الكاملة فور تأكيد الطلب من المحفظة، بينما تخضع المنتجات
+              المركبة والمشاريع القائمة لعملية إعداد ونقل ملكية موثقة عبر الإدارة ولا تُسجل كتسليم
+              فوري.
+            </p>
+            <p>
+              لا يتم تخزين رموز التحقق OTP أو أسرار الدفع على متصفح المستخدم، وتتم كافة عمليات شحن
+              المحفظة عبر Webhook موقّع من MyPay لضمان سلامة الأرصدة.
+            </p>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4 px-4 pb-10">
+      {/* Profile Hero Card */}
+      <div className="z-glass-card rounded-[26px] p-5 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#702BE8] to-[#3999F5] text-white z-clay-icon">
+            <User className="h-7 w-7" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-base font-black text-[#17183F] truncate">
+              {user ? user.full_name : 'زائر ميزا شوب'}
+            </h1>
+            <p dir={user?.phone ? 'ltr' : 'rtl'} className="text-xs text-[#656583] truncate mt-0.5">
+              {user?.phone ? user.phone : 'سجّل دخولك برقم الهاتف للوصول للمحفظة وطلباتك'}
+            </p>
+          </div>
+        </div>
+        {!user ? (
+          <button
+            type="button"
+            onClick={() => setAuthModalOpen(true)}
+            className="shrink-0 rounded-full z-btn-primary px-4 py-2.5 text-xs font-extrabold text-white"
+          >
+            دخول
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#FEE2E2] text-[#B91C1C]"
+            aria-label="تسجيل الخروج"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+
+      {/* Quick Wallet Strip */}
+      <button
+        type="button"
+        onClick={() => setAccountSection('wallet')}
+        className="w-full rounded-[24px] bg-gradient-to-l from-[#702BE8] via-[#5B24DC] to-[#3999F5] p-4 text-white shadow-lg shadow-[#702BE8]/25 flex items-center justify-between transition active:scale-[0.99]"
+      >
+        <span className="flex items-center gap-3">
+          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/20">
+            <Wallet className="h-5 w-5" />
+          </span>
+          <span className="block text-right">
+            <span className="block text-[11px] font-semibold text-white/80">محفظة MIZA - ميزا شوب</span>
+            <span className="block text-lg font-black tabular-nums">{formatLYD(wallet?.balance ?? 0)}</span>
+          </span>
+        </span>
+        <span className="rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#4F20C7]">
+          شحن الرصيد
+        </span>
+      </button>
+
+      {/* PWA Install Card */}
+      <div className="empty:hidden">
+        <PWAInstallButton />
+      </div>
+
+      {/* Mobile App Settings Menu */}
+      <div className="z-glass-card rounded-[26px] divide-y divide-[#702BE8]/10 overflow-hidden">
+        {[
+          {
+            label: 'مشترياتي وطلباتي',
+            sub: `${orders.length} طلبات`,
+            icon: Package,
+            action: () => setAccountSection('orders'),
+          },
+          {
+            label: 'المحفظة والسجل المالي',
+            sub: 'شحن عبر MyPay (LYD)',
+            icon: Wallet,
+            action: () => setAccountSection('wallet'),
+          },
+          {
+            label: 'المفضلة',
+            sub: 'المنتجات المحفوظة',
+            icon: Heart,
+            action: () => setActiveTab('favorites'),
+          },
+          {
+            label: 'الإشعارات',
+            sub: unreadNotifications > 0 ? `${unreadNotifications} غير مقروءة` : 'لا توجد جديدة',
+            icon: Bell,
+            action: () => setAccountSection('notifications'),
+          },
+          {
+            label: 'الأمان والبصمة',
+            sub: 'Passkeys، قفل التطبيق وحماية المحفظة',
+            icon: Fingerprint,
+            action: () => setAccountSection('security'),
+          },
+          {
+            label: 'الدعم الفني',
+            sub: 'تواصل معنا لأي استفسار',
+            icon: Headphones,
+            action: () => setAccountSection('support'),
+          },
+          {
+            label: 'تعديل البيانات الشخصية',
+            sub: 'الاسم والبريد الإلكتروني',
+            icon: User,
+            action: () => setAccountSection('profile'),
+          },
+          {
+            label: 'سياسة الخصوصية والشروط',
+            sub: 'ضوابط التسليم والملكية',
+            icon: FileText,
+            action: () => setAccountSection('policies'),
+          },
+        ].map((row) => {
+          const Icon = row.icon;
+          return (
+            <button
+              key={row.label}
+              type="button"
+              onClick={row.action}
+              className="flex w-full items-center justify-between px-4 py-3.5 text-right transition hover:bg-[#F7F3FD]/70 active:bg-[#EFEAFE]"
+            >
+              <span className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#EFEAFE] text-[#702BE8]">
+                  <Icon className="h-5 w-5" />
+                </span>
+                <span className="block">
+                  <span className="block text-sm font-extrabold text-[#17183F]">{row.label}</span>
+                  <span className="block text-[11px] text-[#656583]">{row.sub}</span>
+                </span>
+              </span>
+              <ChevronLeft className="h-4 w-4 text-[#8A8AA6]" />
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

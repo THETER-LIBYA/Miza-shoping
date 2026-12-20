@@ -1,0 +1,143 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { fetchMyPayPaymentStatus, isMyPayConfigured } from '@/lib/mypay';
+import { checkRateLimit, requireAuthenticatedUser } from '@/lib/security/guards';
+
+const schema = z.object({
+  deposit_id: z.string().uuid(),
+});
+
+export async function POST(req: NextRequest) {
+  if (!isMyPayConfigured()) {
+    return NextResponse.json(
+      { error: 'بوابة الدفع MyPay غير مفعلة على الخادم.' },
+      { status: 503 }
+    );
+  }
+
+  const auth = await requireAuthenticatedUser(req);
+  if (auth instanceof NextResponse) return auth;
+
+  const rl = await checkRateLimit(auth.supabase, `mypay_reconcile:${auth.userId}`, 15, 60, 120);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: 'يرجى الانتظار قبل إعادة فحص حالة الدفع.' },
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfter) } }
+    );
+  }
+
+  const body = await req.json().catch(() => null);
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: 'معرّف الإيداع غير صالح.' }, { status: 400 });
+  }
+
+  const { data: deposit, error: depErr } = await auth.supabase
+    .from('wallet_deposits')
+    .select('id, user_id, amount_lyd, currency, status, provider_reference')
+    .eq('id', parsed.data.deposit_id)
+    .maybeSingle();
+
+  if (depErr || !deposit) {
+    return NextResponse.json({ error: 'طلب الإيداع غير موجود.' }, { status: 404 });
+  }
+
+  if (deposit.user_id !== auth.userId) {
+    const { data: roleRows } = await auth.supabase
+      .from('user_roles')
+      .select('role')
+      .eq('user_id', auth.userId);
+    const roles = (roleRows ?? []).map((r) => r.role);
+    const isStaff = roles.includes('super_admin') || roles.includes('admin');
+    if (!isStaff) {
+      return NextResponse.json({ error: 'غير مصرح بالوصول إلى طلب الإيداع.' }, { status: 403 });
+    }
+  }
+
+  if (deposit.status !== 'pending') {
+    return NextResponse.json({
+      ok: true,
+      deposit_id: deposit.id,
+      status: deposit.status,
+      already_final: true,
+    });
+  }
+
+  const enquiry = await fetchMyPayPaymentStatus({
+    token: deposit.provider_reference,
+    custom: deposit.id,
+  });
+
+  if (!enquiry.ok || !enquiry.data) {
+    return NextResponse.json(
+      { error: 'تعذر الاستعلام عن حالة العملية لدى MyPay حالياً.' },
+      { status: enquiry.statusCode === 404 ? 404 : 502 }
+    );
+  }
+
+  const remoteStatus = String(enquiry.data.status ?? '').toLowerCase();
+  const providerTxId =
+    String(enquiry.data.transaction_id ?? enquiry.data.token ?? enquiry.data.trx_ref ?? deposit.provider_reference ?? '').trim();
+
+  if (remoteStatus === 'success') {
+    const paidAmount = Number(enquiry.data.amount ?? deposit.amount_lyd);
+    const currency = String(enquiry.data.currency ?? deposit.currency ?? 'LYD').toUpperCase();
+
+    const { error: creditErr } = await auth.supabase.rpc('atomic_credit_deposit', {
+      p_deposit_id: deposit.id,
+      p_provider_tx_id: providerTxId,
+      p_paid_amount: paidAmount,
+      p_currency: currency,
+    });
+
+    if (creditErr) {
+      return NextResponse.json({ error: 'تعذر اعتماد الإيداع بعد التحقق من المطابقة.' }, { status: 422 });
+    }
+
+    await auth.supabase
+      .from('payment_transactions')
+      .update({
+        status: 'successful',
+        ...(providerTxId ? { provider_tx_id: providerTxId } : {}),
+        raw_response: enquiry.data,
+      })
+      .eq('deposit_id', deposit.id);
+
+    return NextResponse.json({
+      ok: true,
+      deposit_id: deposit.id,
+      status: 'successful',
+      credited: true,
+    });
+  }
+
+  if (remoteStatus === 'cancelled' || remoteStatus === 'failed' || remoteStatus === 'expired') {
+    await auth.supabase
+      .from('wallet_deposits')
+      .update({ status: remoteStatus })
+      .eq('id', deposit.id)
+      .eq('status', 'pending');
+
+    await auth.supabase
+      .from('payment_transactions')
+      .update({
+        status: remoteStatus,
+        ...(providerTxId ? { provider_tx_id: providerTxId } : {}),
+        raw_response: enquiry.data,
+      })
+      .eq('deposit_id', deposit.id);
+
+    return NextResponse.json({
+      ok: true,
+      deposit_id: deposit.id,
+      status: remoteStatus,
+    });
+  }
+
+  return NextResponse.json({
+    ok: true,
+    deposit_id: deposit.id,
+    status: 'pending',
+    gateway_status: remoteStatus,
+  });
+}

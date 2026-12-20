@@ -1,0 +1,318 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { Loader2, MessageSquare, Plus, Send, UserCheck } from 'lucide-react';
+import { useStore } from '@/context/store-context';
+import { getSupabaseBrowserClient } from '@/lib/supabase/client';
+import { formatArabicDate } from '@/lib/format';
+
+interface SupportMessage {
+  id: string;
+  sender_id: string;
+  is_staff_reply: boolean;
+  message_body: string;
+  created_at: string;
+}
+
+interface TicketRow {
+  id: string;
+  ticket_number: string;
+  subject_ar: string;
+  status: string;
+  priority: string;
+  created_at: string;
+  support_messages?: SupportMessage[];
+}
+
+export function EditProfilePanel() {
+  const { user, refreshUserData, setAuthModalOpen, showToast, status } = useStore();
+  const [fullName, setFullName] = useState(user?.full_name ?? '');
+  const [email, setEmail] = useState(user?.email ?? '');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setFullName(user?.full_name ?? '');
+      setEmail(user?.email ?? '');
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [user]);
+
+  if (!user) {
+    return (
+      <div className="z-glass-card rounded-[24px] p-8 text-center">
+        <p className="text-sm font-bold text-[#17183F]">سجّل دخولك لتعديل بيانات حسابك</p>
+        <button
+          type="button"
+          onClick={() => setAuthModalOpen(true)}
+          className="mt-4 rounded-full z-btn-primary px-6 py-2.5 text-xs font-bold text-white"
+        >
+          تسجيل الدخول
+        </button>
+      </div>
+    );
+  }
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase || !status.supabaseConfigured) {
+      showToast('تحديث البيانات يتطلب ربط قاعدة البيانات Supabase أولاً.', 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ full_name: fullName.trim(), email: email.trim() || null })
+        .eq('id', user.id);
+      if (error) {
+        showToast('تعذر حفظ البيانات حالياً.', 'error');
+        return;
+      }
+      await refreshUserData();
+      showToast('تم حفظ بياناتك بنجاح', 'success');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSave} className="z-glass-card rounded-[24px] p-5 space-y-4">
+      <h2 className="text-lg font-black text-[#17183F] flex items-center gap-2">
+        <UserCheck className="h-5 w-5 text-[#702BE8]" />
+        <span>تعديل البيانات الشخصية</span>
+      </h2>
+      <label className="block text-xs font-bold text-[#656583]">
+        الاسم الكامل
+        <input
+          type="text"
+          required
+          value={fullName}
+          onChange={(e) => setFullName(e.target.value)}
+          className="mt-1.5 w-full rounded-2xl border border-[#702BE8]/20 bg-white px-4 py-3 text-sm font-bold text-[#17183F] outline-none focus:border-[#702BE8]"
+        />
+      </label>
+      <label className="block text-xs font-bold text-[#656583]">
+        رقم الهاتف (مرتبط بالتسجيل)
+        <input
+          type="text"
+          dir="ltr"
+          disabled
+          value={user.phone}
+          className="mt-1.5 w-full rounded-2xl border border-[#702BE8]/10 bg-[#F4F0FC] px-4 py-3 text-sm font-bold text-[#656583]"
+        />
+      </label>
+      <label className="block text-xs font-bold text-[#656583]">
+        البريد الإلكتروني (اختياري)
+        <input
+          type="email"
+          dir="ltr"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="name@example.com"
+          className="mt-1.5 w-full rounded-2xl border border-[#702BE8]/20 bg-white px-4 py-3 text-sm font-bold text-[#17183F] outline-none focus:border-[#702BE8]"
+        />
+      </label>
+      <button
+        type="submit"
+        disabled={saving}
+        className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl z-btn-primary text-sm font-extrabold text-white"
+      >
+        {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+        <span>حفظ التغييرات</span>
+      </button>
+    </form>
+  );
+}
+
+export function SupportPanel() {
+  const { user, orders, setAuthModalOpen, showToast, status } = useStore();
+  const [tickets, setTickets] = useState<TicketRow[]>([]);
+  const [subject, setSubject] = useState('');
+  const [message, setMessage] = useState('');
+  const [orderId, setOrderId] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [replyText, setReplyText] = useState<Record<string, string>>({});
+
+  const loadTickets = useCallback(async () => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase || !user?.id) return;
+    const { data } = await supabase
+      .from('support_tickets')
+      .select('*, support_messages(*)')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false });
+    if (data) setTickets(data as TicketRow[]);
+  }, [user]);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => void loadTickets(), 0);
+    return () => window.clearTimeout(t);
+  }, [loadTickets]);
+
+  if (!user) {
+    return (
+      <div className="z-glass-card rounded-[24px] p-8 text-center space-y-3">
+        <MessageSquare className="mx-auto h-10 w-10 text-[#702BE8]" />
+        <h2 className="text-base font-black text-[#17183F]">الدعم الفني</h2>
+        <p className="text-xs text-[#656583] leading-relaxed">
+          سجّل دخولك لفتح تذكرة دعم ومتابعة الردود مباشرة، أو راسلنا عبر support@zarnixstore.ly
+        </p>
+        <button
+          type="button"
+          onClick={() => setAuthModalOpen(true)}
+          className="rounded-full z-btn-primary px-6 py-2.5 text-xs font-bold text-white"
+        >
+          تسجيل الدخول
+        </button>
+      </div>
+    );
+  }
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase || !status.supabaseConfigured) {
+      showToast('خدمة تذاكر الدعم تتطلب ربط Supabase.', 'error');
+      return;
+    }
+    setCreating(true);
+    try {
+      const ticketNumber = `TK-${Math.floor(100000 + Math.random() * 900000)}`;
+      const { data: ticket, error } = await supabase
+        .from('support_tickets')
+        .insert({
+          ticket_number: ticketNumber,
+          user_id: user.id,
+          order_id: orderId || null,
+          subject_ar: subject.trim(),
+        })
+        .select()
+        .single();
+      if (error || !ticket) {
+        showToast('تعذر فتح التذكرة حالياً.', 'error');
+        return;
+      }
+      await supabase.from('support_messages').insert({
+        ticket_id: ticket.id,
+        sender_id: user.id,
+        is_staff_reply: false,
+        message_body: message.trim(),
+      });
+      setSubject('');
+      setMessage('');
+      setOrderId('');
+      showToast(`تم فتح التذكرة رقم ${ticketNumber}`, 'success');
+      await loadTickets();
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <form onSubmit={handleCreate} className="z-glass-card rounded-[24px] p-4 space-y-3">
+        <h2 className="text-base font-black text-[#17183F] flex items-center gap-1.5">
+          <Plus className="h-4 w-4 text-[#702BE8]" />
+          <span>فتح تذكرة دعم جديدة</span>
+        </h2>
+        <input
+          type="text"
+          required
+          value={subject}
+          onChange={(e) => setSubject(e.target.value)}
+          placeholder="عنوان الطلب أو الاستفسار"
+          className="w-full rounded-2xl border border-[#702BE8]/20 bg-white px-3.5 py-2.5 text-xs font-bold outline-none"
+        />
+        {orders.length > 0 && (
+          <select
+            value={orderId}
+            onChange={(e) => setOrderId(e.target.value)}
+            className="w-full rounded-2xl border border-[#702BE8]/20 bg-white px-3.5 py-2.5 text-xs font-bold outline-none"
+          >
+            <option value="">ربط بطلب معين (اختياري)</option>
+            {orders.map((o) => (
+              <option key={o.id} value={o.id}>
+                طلب #{o.order_number}
+              </option>
+            ))}
+          </select>
+        )}
+        <textarea
+          rows={3}
+          required
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          placeholder="اشرح تفاصيل طلبك أو استفسارك..."
+          className="w-full rounded-2xl border border-[#702BE8]/20 bg-white px-3.5 py-2.5 text-xs outline-none"
+        />
+        <button
+          type="submit"
+          disabled={creating}
+          className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-2xl z-btn-primary text-xs font-extrabold text-white"
+        >
+          {creating && <Loader2 className="h-4 w-4 animate-spin" />}
+          <span>إرسال التذكرة</span>
+        </button>
+      </form>
+
+      <div className="space-y-3">
+        {tickets.length === 0 ? (
+          <p className="text-center text-xs text-[#656583] py-6">لا توجد تذاكر دعم مفتوحة حالياً.</p>
+        ) : (
+          tickets.map((t) => (
+            <div key={t.id} className="z-glass-card rounded-[22px] p-4 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <p className="font-black text-[#17183F]">#{t.ticket_number} — {t.subject_ar}</p>
+                <span className="text-[11px] font-bold text-[#702BE8]">{formatArabicDate(t.created_at)}</span>
+              </div>
+              <div className="space-y-1.5">
+                {(t.support_messages ?? []).map((m) => (
+                  <div
+                    key={m.id}
+                    className={`rounded-xl px-3 py-2 ${
+                      m.is_staff_reply
+                        ? 'bg-[#EFEAFE] text-[#4F20C7]'
+                        : 'bg-[#F4F0FC] text-[#17183F]'
+                    }`}
+                  >
+                    <p className="font-semibold">{m.message_body}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={replyText[t.id] ?? ''}
+                  onChange={(e) => setReplyText((p) => ({ ...p, [t.id]: e.target.value }))}
+                  placeholder="إضافة رد..."
+                  className="flex-1 rounded-xl border border-[#702BE8]/20 bg-white px-3 py-2 outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const body = replyText[t.id]?.trim();
+                    const supabase = getSupabaseBrowserClient();
+                    if (!body || !supabase) return;
+                    await supabase.from('support_messages').insert({
+                      ticket_id: t.id,
+                      sender_id: user.id,
+                      is_staff_reply: false,
+                      message_body: body,
+                    });
+                    setReplyText((p) => ({ ...p, [t.id]: '' }));
+                    await loadTickets();
+                  }}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#702BE8] text-white"
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}

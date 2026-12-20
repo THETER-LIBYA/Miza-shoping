@@ -1,0 +1,640 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  ArrowRight,
+  Bell,
+  CreditCard,
+  FolderKanban,
+  History,
+  Layers,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Package,
+  RefreshCw,
+  Search,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+  ShoppingBag,
+  Star,
+  Tag,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { useStore } from '@/context/store-context';
+import { ZarnixLogo } from '@/components/brand/zarnix-logo';
+import { AuthModal } from '@/components/auth/auth-modal';
+import type { AdminOverviewData, AdminTab, NotifyFn } from './admin-types';
+import { AdminDashboardView } from './admin-dashboard-view';
+import { AdminProductsView } from './admin-products-view';
+import {
+  AdminBannersView,
+  AdminCategoriesView,
+  AdminCouponsView,
+} from './admin-catalog-content-views';
+import {
+  AdminOrdersView,
+  AdminPaymentsView,
+  AdminUsersView,
+  AdminWalletsView,
+} from './admin-operations-views';
+import {
+  AdminNotificationsView,
+  AdminReviewsSupportView,
+} from './admin-engagement-views';
+import {
+  AdminAuditView,
+  AdminRolesView,
+  AdminSettingsView,
+} from './admin-system-views';
+import { AdminSecurityView } from './admin-security-view';
+
+interface NavItem {
+  id: AdminTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  group: string;
+  badgeKey?: 'pendingOrdersCount' | 'pendingDeposits' | 'openTicketsCount';
+}
+
+const NAV_GROUPS: { key: string; title: string }[] = [
+  { key: 'core', title: 'لوحة التحكم' },
+  { key: 'catalog', title: 'إدارة المتجر' },
+  { key: 'ops', title: 'العمليات والمالية' },
+  { key: 'engage', title: 'التسويق والتفاعل' },
+  { key: 'system', title: 'النظام والأمان' },
+];
+
+const NAV_ITEMS: NavItem[] = [
+  { id: 'dashboard', label: 'النظرة التنفيذية', icon: LayoutDashboard, group: 'core' },
+  { id: 'products', label: 'المنتجات', icon: Package, group: 'catalog' },
+  { id: 'categories', label: 'التصنيفات', icon: Layers, group: 'catalog' },
+  { id: 'banners', label: 'البنرات والمحتوى', icon: FolderKanban, group: 'catalog' },
+  { id: 'orders', label: 'الطلبات والتسليمات', icon: ShoppingBag, group: 'ops', badgeKey: 'pendingOrdersCount' },
+  { id: 'users', label: 'العملاء (360°)', icon: Users, group: 'ops' },
+  { id: 'wallets', label: 'المحافظ والقيود', icon: Wallet, group: 'ops' },
+  { id: 'payments', label: 'مدفوعات MyPay', icon: CreditCard, group: 'ops', badgeKey: 'pendingDeposits' },
+  { id: 'coupons', label: 'الكوبونات والعروض', icon: Tag, group: 'engage' },
+  { id: 'reviews', label: 'التقييمات والدعم', icon: Star, group: 'engage', badgeKey: 'openTicketsCount' },
+  { id: 'notifications', label: 'الإشعارات الجماعية', icon: Bell, group: 'engage' },
+  { id: 'security', label: 'الأمان والبصمة', icon: ShieldAlert, group: 'system' },
+  { id: 'roles', label: 'الأدوار والصلاحيات', icon: ShieldCheck, group: 'system' },
+  { id: 'audit', label: 'سجل التدقيق', icon: History, group: 'system' },
+  { id: 'settings', label: 'الإعدادات والتكامل', icon: Settings, group: 'system' },
+];
+
+export function ZarnixAdminPanel() {
+  const {
+    products,
+    categories,
+    banners,
+    user,
+    accessToken,
+    status,
+    setAuthModalOpen,
+    signOut,
+    showToast,
+    refreshCatalog,
+  } = useStore();
+
+  const [activeNav, setActiveNav] = useState<AdminTab>('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState('');
+  const [days, setDays] = useState<7 | 14 | 30>(14);
+  const [overview, setOverview] = useState<AdminOverviewData | null>(null);
+  const [loadingOverview, setLoadingOverview] = useState(false);
+
+  const loadOverview = useCallback(async (rangeDays: number) => {
+    if (!status.supabaseConfigured || !accessToken) {
+      setOverview(null);
+      return;
+    }
+    setLoadingOverview(true);
+    try {
+      const res = await fetch(`/api/admin/overview?days=${rangeDays}`, {
+        credentials: 'include',
+        headers: {
+          'X-Requested-With': 'ZarnixStore',
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+      const data = (await res.json().catch(() => ({}))) as AdminOverviewData;
+      if (!res.ok) {
+        setOverview({
+          configured: status.supabaseConfigured,
+          error: data.error || 'تعذر التحقق من الصلاحيات الإدارية.',
+        });
+        return;
+      }
+      setOverview(data);
+    } catch {
+      setOverview({ configured: false, error: 'تعذر جلب بيانات لوحة الإدارة.' });
+    } finally {
+      setLoadingOverview(false);
+    }
+  }, [status.supabaseConfigured, accessToken]);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => void loadOverview(days), 0);
+    return () => window.clearTimeout(t);
+  }, [loadOverview, days]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setCmdOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const handleNotify: NotifyFn = useCallback(
+    (msg, tone = 'success') => showToast(msg, tone),
+    [showToast]
+  );
+
+  const isStaffReady = Boolean(
+    status.supabaseConfigured && accessToken && !loadingOverview && overview && !overview.error
+  );
+
+  const SUPPORT_TABS: AdminTab[] = useMemo(
+    () => ['dashboard', 'products', 'categories', 'orders', 'users', 'reviews', 'notifications'],
+    []
+  );
+
+  const allowedNavItems = useMemo(() => {
+    const roles = overview?.roles ?? [];
+    const isAdmin = roles.includes('super_admin') || roles.includes('admin');
+    if (roles.length > 0 && !isAdmin && roles.includes('support')) {
+      return NAV_ITEMS.filter((n) => SUPPORT_TABS.includes(n.id));
+    }
+    return NAV_ITEMS;
+  }, [overview?.roles, SUPPORT_TABS]);
+
+  const effectiveNav: AdminTab = allowedNavItems.some((n) => n.id === activeNav)
+    ? activeNav
+    : 'dashboard';
+
+  const activeItem = allowedNavItems.find((n) => n.id === effectiveNav) ?? allowedNavItems[0];
+  const stats = overview?.stats;
+
+  const handleCatalogChanged = useCallback(() => {
+    void loadOverview(days);
+    void refreshCatalog();
+  }, [days, loadOverview, refreshCatalog]);
+
+  const filteredCmdItems = useMemo(() => {
+    const q = cmdQuery.trim().toLowerCase();
+    if (!q) return allowedNavItems;
+    return allowedNavItems.filter((n) => n.label.toLowerCase().includes(q) || n.id.includes(q));
+  }, [cmdQuery, allowedNavItems]);
+
+  const navigateTo = (tab: AdminTab) => {
+    if (!allowedNavItems.some((n) => n.id === tab)) return;
+    setActiveNav(tab);
+    setMobileMenuOpen(false);
+    setCmdOpen(false);
+    setCmdQuery('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const renderSidebarContent = () => (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <ZarnixLogo size="sm" showTagline={false} />
+          <div className="min-w-0">
+            <p className="text-xs font-black text-[#17183F] leading-none">MIZA Control</p>
+            <p className="text-[10px] font-semibold text-slate-400 mt-1">لوحة الإدارة</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(false)}
+          className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-600 lg:hidden"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+        {NAV_GROUPS.map((group) => {
+          const groupItems = allowedNavItems.filter((i) => i.group === group.key);
+          if (groupItems.length === 0) return null;
+          return (
+            <div key={group.key}>
+              <p className="px-3 mb-1.5 text-[10px] font-extrabold tracking-wide text-slate-400">
+                {group.title}
+              </p>
+              <div className="space-y-0.5">
+                {groupItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = effectiveNav === item.id;
+                  const badge = item.badgeKey && stats ? stats[item.badgeKey] : 0;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => navigateTo(item.id)}
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-[13px] font-bold transition ${
+                        active
+                          ? 'bg-[#F3EDFF] text-[#5B21B6]'
+                          : 'text-slate-600 hover:bg-slate-50 hover:text-[#17183F]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#702BE8]' : 'text-slate-400'}`} />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {badge > 0 && (
+                        <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-black text-white tabular-nums">
+                          {badge > 99 ? '99+' : badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </nav>
+
+      <div className="border-t border-slate-100 p-3 space-y-2">
+        <Link
+          href="/"
+          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+        >
+          <ArrowRight className="h-3.5 w-3.5" />
+          <span>العودة لواجهة المتجر</span>
+        </Link>
+        {user && (
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-50 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>تسجيل الخروج</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-dvh bg-[#F5F6FA] text-[#17183F]">
+      {/* Desktop Fixed Sidebar */}
+      <aside className="fixed inset-y-0 right-0 z-30 hidden w-64 border-l border-slate-200 bg-white lg:block">
+        {renderSidebarContent()}
+      </aside>
+
+      {/* Mobile Slide-Over Drawer */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0F172A]/45 backdrop-blur-[2px] lg:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <aside
+            className="absolute inset-y-0 right-0 w-72 max-w-[84vw] bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {renderSidebarContent()}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content Shell */}
+      <div className="lg:pr-64 flex min-h-dvh flex-col">
+        {/* Sticky Enterprise Top Bar */}
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-3.5 backdrop-blur-md sm:px-6 pt-safe">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="فتح القائمة"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-[#17183F] lg:hidden"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
+                <span className="hidden sm:inline">MIZA Control</span>
+                <span className="hidden sm:inline">/</span>
+                <span className="truncate font-bold text-[#17183F]">{activeItem.label}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setCmdOpen(true)}
+              className="inline-flex h-9 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-500 transition hover:bg-slate-100"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">انتقال سريع...</span>
+              <kbd className="hidden md:inline rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-400 border border-slate-200">
+                ⌘K
+              </kbd>
+            </button>
+
+            <button
+              type="button"
+              aria-label="تحديث البيانات"
+              onClick={() => void loadOverview(days)}
+              className="hidden sm:flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            >
+              <RefreshCw className={`h-4 w-4 ${loadingOverview ? 'animate-spin' : ''}`} />
+            </button>
+
+            {!user ? (
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                className="whitespace-nowrap rounded-xl bg-[#702BE8] px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#5B21B6]"
+              >
+                دخول المدير
+              </button>
+            ) : (
+              <div className="hidden sm:flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5">
+                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#702BE8] text-[10px] font-black text-white">
+                  {(user.full_name || 'A').slice(0, 1)}
+                </span>
+                <span className="text-xs font-bold text-[#17183F] max-w-[110px] truncate">
+                  {user.full_name}
+                </span>
+              </div>
+            )}
+          </div>
+        </header>
+
+        {/* Main Viewport */}
+        <main className="mx-auto w-full max-w-7xl flex-1 p-3.5 pb-24 sm:p-6 lg:pb-10">
+          {status.supabaseConfigured && (!user || overview?.error) && (
+            <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-2.5">
+                <ShieldAlert className="h-5 w-5 shrink-0 text-rose-600 mt-0.5" />
+                <div>
+                  <p className="font-black text-sm">
+                    {!user ? 'مطلوب تسجيل الدخول بحساب إداري' : 'صلاحيات الحساب الحالي لا تسمح بإدارة اللوحة'}
+                  </p>
+                  <p className="mt-0.5 font-semibold text-rose-800/90">
+                    {overview?.error || 'سجّل الدخول بحساب يملك دور super_admin أو admin أو support لفتح جميع الوظائف.'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {!user ? (
+                  <button
+                    type="button"
+                    onClick={() => setAuthModalOpen(true)}
+                    className="rounded-xl bg-[#702BE8] px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#5B21B6]"
+                  >
+                    تسجيل دخول الإدارة
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await signOut();
+                      setAuthModalOpen(true);
+                    }}
+                    className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-rose-700"
+                  >
+                    تبديل الحساب
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {effectiveNav === 'dashboard' && (
+            <AdminDashboardView
+              overview={overview}
+              loading={loadingOverview}
+              days={days}
+              onDaysChange={(d) => setDays(d)}
+              onRefresh={() => void loadOverview(days)}
+              onNavigate={navigateTo}
+              status={status}
+              localProductsCount={products.length}
+              localCategoriesCount={categories.length}
+              localBannersCount={banners.length}
+            />
+          )}
+
+          {effectiveNav === 'products' && (
+            <AdminProductsView
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              categories={categories}
+              fallbackProducts={products}
+              onNotify={handleNotify}
+              onCatalogChanged={handleCatalogChanged}
+            />
+          )}
+
+          {effectiveNav === 'categories' && (
+            <AdminCategoriesView
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              fallbackCategories={categories}
+              onNotify={handleNotify}
+              onCatalogChanged={handleCatalogChanged}
+            />
+          )}
+
+          {effectiveNav === 'banners' && (
+            <AdminBannersView
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              fallbackBanners={banners}
+              onNotify={handleNotify}
+              onCatalogChanged={handleCatalogChanged}
+            />
+          )}
+
+          {effectiveNav === 'orders' && (
+            <AdminOrdersView
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              onNotify={handleNotify}
+            />
+          )}
+
+          {effectiveNav === 'users' && (
+            <AdminUsersView
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              onNotify={handleNotify}
+            />
+          )}
+
+          {effectiveNav === 'wallets' && (
+            <AdminWalletsView
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              onNotify={handleNotify}
+            />
+          )}
+
+          {effectiveNav === 'payments' && (
+            <AdminPaymentsView
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              onNotify={handleNotify}
+            />
+          )}
+
+          {effectiveNav === 'coupons' && (
+            <AdminCouponsView
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              onNotify={handleNotify}
+            />
+          )}
+
+          {effectiveNav === 'reviews' && (
+            <AdminReviewsSupportView
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              onNotify={handleNotify}
+            />
+          )}
+
+          {effectiveNav === 'notifications' && (
+            <AdminNotificationsView
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              onNotify={handleNotify}
+            />
+          )}
+
+          {effectiveNav === 'security' && (
+            <AdminSecurityView
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              onNotify={handleNotify}
+            />
+          )}
+
+          {effectiveNav === 'roles' && (
+            <AdminRolesView
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              onNotify={handleNotify}
+            />
+          )}
+
+          {effectiveNav === 'audit' && (
+            <AdminAuditView accessToken={accessToken} isStaffReady={isStaffReady} />
+          )}
+
+          {effectiveNav === 'settings' && (
+            <AdminSettingsView
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              status={status}
+              onNotify={handleNotify}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Mobile Bottom Quick Dock */}
+      <nav
+        aria-label="اختصارات لوحة الإدارة"
+        className="fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md pb-safe lg:hidden"
+      >
+        <div className="grid grid-cols-5 px-1 py-1.5">
+          {[
+            { id: 'dashboard' as AdminTab, label: 'الرئيسية', icon: LayoutDashboard },
+            { id: 'orders' as AdminTab, label: 'الطلبات', icon: ShoppingBag },
+            { id: 'products' as AdminTab, label: 'المنتجات', icon: Package },
+            { id: 'wallets' as AdminTab, label: 'المحافظ', icon: Wallet },
+            { id: 'more' as const, label: 'المزيد', icon: Menu },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = item.id !== 'more' && effectiveNav === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  if (item.id === 'more') setMobileMenuOpen(true);
+                  else navigateTo(item.id);
+                }}
+                className={`flex flex-col items-center justify-center rounded-xl py-1.5 text-[10px] font-bold transition ${
+                  active ? 'text-[#702BE8]' : 'text-slate-500'
+                }`}
+              >
+                <Icon className="h-5 w-5" />
+                <span className="mt-0.5 whitespace-nowrap">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Command Palette Quick Jump Modal */}
+      {cmdOpen && (
+        <div
+          className="fixed inset-0 z-[60] flex items-start justify-center bg-[#0F172A]/45 p-4 pt-20 backdrop-blur-[2px]"
+          onClick={() => setCmdOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+          >
+            <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
+              <Search className="h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                autoFocus
+                value={cmdQuery}
+                onChange={(e) => setCmdQuery(e.target.value)}
+                placeholder="ابحث عن أي قسم في لوحة التحكم..."
+                className="w-full text-sm font-semibold outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setCmdOpen(false)}
+                className="rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-500"
+              >
+                ESC
+              </button>
+            </div>
+            <div className="max-h-72 overflow-y-auto p-2">
+              {filteredCmdItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => navigateTo(item.id)}
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-right text-xs font-bold text-[#17183F] hover:bg-[#F3EDFF] hover:text-[#5B21B6]"
+                  >
+                    <Icon className="h-4 w-4 text-[#702BE8]" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <AuthModal />
+    </div>
+  );
+}

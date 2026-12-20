@@ -1,0 +1,6 @@
+{
+  "name": "MIZA - ميزا شوب",
+  "description": "متجر الحلول والمنتجات الرقمية والتطبيقات والمواقع الإلكترونية — تطبيق تجارة رقمية عربي متكامل ولوحة تحكم إدارية",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
