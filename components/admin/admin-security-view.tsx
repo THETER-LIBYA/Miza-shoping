@@ -83,7 +83,7 @@ export function AdminSecurityView({
   const handleEnrollAdminPasskey = async () => {
     setEnrolling(true);
     try {
-      const res = await registerBiometricPasskey('جهاز الإدارة الموثوق');
+      const res = await registerBiometricPasskey('جهاز الإدارة الموثوق', accessToken);
       if (!res.ok) {
         onNotify(res.error || 'تعذر تسجيل بصمة المدير.', 'error');
         return;
@@ -110,9 +110,14 @@ export function AdminSecurityView({
         headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ require_biometric_for_admin: nextVal }),
       });
-      const json = (await res.json()) as { error?: string };
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        onNotify(json.error || 'تعذر تغيير إعداد البصمة الإدارية.', 'error');
+        onNotify(
+          res.status === 401
+            ? 'يرجى تسجيل الدخول بحساب المدير برقم الهاتف أولاً لتفعيل إعداد البصمة.'
+            : json.error || 'تعذر تغيير إعداد البصمة الإدارية.',
+          'error'
+        );
         return;
       }
       onNotify(

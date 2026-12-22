@@ -16,6 +16,12 @@ const CSRF_HEADERS = {
   'X-Requested-With': 'ZarnixStore',
 };
 
+function buildAuthHeaders(accessToken?: string | null): Record<string, string> {
+  return accessToken
+    ? { ...CSRF_HEADERS, Authorization: `Bearer ${accessToken}` }
+    : { ...CSRF_HEADERS };
+}
+
 export async function checkBiometricSupport(): Promise<{
   supported: boolean;
   platformAvailable: boolean;
@@ -34,15 +40,23 @@ export async function checkBiometricSupport(): Promise<{
 }
 
 export async function registerBiometricPasskey(
-  deviceName?: string
+  deviceName?: string,
+  accessToken?: string | null
 ): Promise<{ ok: boolean; error?: string; device?: { id: string; device_name: string } }> {
   try {
+    const support = await checkBiometricSupport();
+    if (!support.supported) {
+      return { ok: false, error: 'متصفحك الحالي لا يدعم البصمة (WebAuthn). استخدم متصفحاً حديثاً عبر HTTPS.' };
+    }
+
+    const headers = buildAuthHeaders(accessToken);
     const optRes = await fetch('/api/auth/passkey/register/options', {
       method: 'POST',
       credentials: 'include',
-      headers: CSRF_HEADERS,
+      headers,
+      body: JSON.stringify({ preferPlatform: support.platformAvailable }),
     });
-    const optData = (await optRes.json()) as {
+    const optData = (await optRes.json().catch(() => ({}))) as {
       options?: PublicKeyCredentialCreationOptionsJSON;
       error?: string;
     };
@@ -55,14 +69,14 @@ export async function registerBiometricPasskey(
     const verRes = await fetch('/api/auth/passkey/register/verify', {
       method: 'POST',
       credentials: 'include',
-      headers: CSRF_HEADERS,
+      headers,
       body: JSON.stringify({
         response: attResp,
         challenge: optData.options.challenge,
         deviceName: deviceName || detectDeviceLabel(),
       }),
     });
-    const verData = (await verRes.json()) as {
+    const verData = (await verRes.json().catch(() => ({}))) as {
       verified?: boolean;
       error?: string;
       device?: { id: string; device_name: string };
@@ -122,21 +136,28 @@ export async function loginWithBiometricPasskey(phone?: string): Promise<{
 }
 
 export async function verifyBiometricStepUp(
-  purpose: 'wallet' | 'admin' | 'security'
-): Promise<{ ok: boolean; error?: string }> {
+  purpose: 'wallet' | 'admin' | 'security',
+  accessToken?: string | null
+): Promise<{ ok: boolean; error?: string; code?: string }> {
   try {
+    const headers = buildAuthHeaders(accessToken);
     const optRes = await fetch('/api/auth/passkey/step-up/options', {
       method: 'POST',
       credentials: 'include',
-      headers: CSRF_HEADERS,
+      headers,
       body: JSON.stringify({ purpose }),
     });
-    const optData = (await optRes.json()) as {
+    const optData = (await optRes.json().catch(() => ({}))) as {
       options?: PublicKeyCredentialRequestOptionsJSON;
       error?: string;
+      code?: string;
     };
     if (!optRes.ok || !optData.options) {
-      return { ok: false, error: optData.error || 'تعذر تجهيز التحقق بالبصمة.' };
+      return {
+        ok: false,
+        error: optData.error || 'تعذر تجهيز التحقق بالبصمة.',
+        code: optData.code,
+      };
     }
 
     const assertion = await startAuthentication({ optionsJSON: optData.options });
@@ -144,14 +165,14 @@ export async function verifyBiometricStepUp(
     const verRes = await fetch('/api/auth/passkey/step-up/verify', {
       method: 'POST',
       credentials: 'include',
-      headers: CSRF_HEADERS,
+      headers,
       body: JSON.stringify({
         response: assertion,
         purpose,
         challenge: optData.options.challenge,
       }),
     });
-    const verData = (await verRes.json()) as { verified?: boolean; error?: string };
+    const verData = (await verRes.json().catch(() => ({}))) as { verified?: boolean; error?: string };
     if (!verRes.ok || !verData.verified) {
       return { ok: false, error: verData.error || 'فشل التحقق بالبصمة.' };
     }
@@ -275,13 +296,22 @@ function formatWebAuthnError(err: unknown): string {
   if (err && typeof err === 'object' && 'name' in err) {
     const name = String((err as { name?: string }).name);
     if (name === 'NotAllowedError') {
-      return 'تم إلغاء عملية البصمة أو انتهت المهلة.';
+      return 'تم إلغاء عملية البصمة أو انتهت المهلة. تأكد من تفعيل قفل الشاشة/البصمة في هاتفك.';
+    }
+    if (name === 'AbortError') {
+      return 'تم إيقاف طلب البصمة. يمكنك المحاولة مجدداً.';
     }
     if (name === 'InvalidStateError') {
       return 'هذا الجهاز مسجل بالفعل في حسابك.';
     }
+    if (name === 'NotSupportedError' || name === 'ConstraintError') {
+      return 'هذا الجهاز أو المتصفح لا يدعم مفتاح المرور المطلوب. جرّب Chrome أو Safari المحدّث.';
+    }
     if (name === 'SecurityError') {
-      return 'تتطلب البصمة اتصال HTTPS آمن.';
+      return 'تتطلب البصمة فتح الموقع عبر اتصال HTTPS آمن وعلى نطاقه الرسمي.';
+    }
+    if (name === 'TypeError') {
+      return 'تعذر الاتصال بخدمة البصمة. تحقق من اتصال الإنترنت وأعد المحاولة.';
     }
   }
   return 'تعذر إتمام التحقق بالبصمة على هذا الجهاز.';

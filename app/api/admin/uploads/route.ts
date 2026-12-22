@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireStaff, writeAuditLog } from '@/lib/admin-auth';
 
 const PUBLIC_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const PUBLIC_IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
 const PRIVATE_PACKAGE_EXTS = ['.zip', '.rar', '.7z', '.tar', '.gz', '.pdf'];
 
 export async function POST(req: NextRequest) {
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest) {
   const ext = extMatch ? extMatch[0] : '';
 
   if (bucketKind === 'media') {
-    if (!PUBLIC_IMAGE_TYPES.includes(file.type)) {
+    if (!PUBLIC_IMAGE_TYPES.includes(file.type) || !PUBLIC_IMAGE_EXTS.includes(ext)) {
       return NextResponse.json(
         { error: 'صيغة الصورة غير مدعومة (JPG, PNG, WebP, GIF فقط).' },
         { status: 400 }

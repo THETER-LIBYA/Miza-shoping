@@ -19,7 +19,10 @@ export async function GET(req: NextRequest) {
     auditQuery = auditQuery.eq('target_table', tableFilter);
   }
   if (actionFilter) {
-    auditQuery = auditQuery.ilike('action', `%${actionFilter}%`);
+    const safeAction = actionFilter.replace(/[%_\\*]/g, '').trim();
+    if (safeAction) {
+      auditQuery = auditQuery.ilike('action', `%${safeAction}%`);
+    }
   }
 
   const [settingsRes, auditRes] = await Promise.all([

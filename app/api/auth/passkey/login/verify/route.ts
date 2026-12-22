@@ -81,13 +81,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'البصمة غير مسجلة أو تم إلغاؤها.' }, { status: 401 });
   }
 
-  const { rpID, origin } = getRelyingPartyConfig(req);
+  const { rpID, expectedOrigins } = getRelyingPartyConfig(req);
   let verification;
   try {
     verification = await verifyAuthenticationResponse({
       response: authResponse,
       expectedChallenge: clientChallenge,
-      expectedOrigin: origin,
+      expectedOrigin: expectedOrigins,
       expectedRPID: rpID,
       requireUserVerification: true,
       credential: {
@@ -100,13 +100,22 @@ export async function POST(req: NextRequest) {
       },
     });
   } catch (err) {
+    const reason = err instanceof Error ? err.message : 'unknown';
     await logSecurityEvent(supabase, req, {
       user_id: passkey.user_id as string,
       event_type: 'passkey_login_verify_failed',
       severity: 'warning',
-      metadata: { reason: err instanceof Error ? err.message : 'unknown' },
+      metadata: { reason, rpID, expectedOrigins },
     });
-    return NextResponse.json({ error: 'فشل التحقق من البصمة.' }, { status: 401 });
+    const isOriginIssue = /origin|rpid|rp id/i.test(reason);
+    return NextResponse.json(
+      {
+        error: isOriginIssue
+          ? 'نطاق الموقع غير مطابق لمفتاح البصمة المسجل. تأكد من فتح الموقع عبر النطاق الرسمي HTTPS.'
+          : 'فشل التحقق من البصمة. حاول مرة أخرى أو ادخل برمز SMS.',
+      },
+      { status: 401 }
+    );
   }
 
   if (!verification.verified) {
@@ -151,7 +160,7 @@ export async function POST(req: NextRequest) {
   );
   if (authUserErr || !authUserData.user?.email) {
     return NextResponse.json(
-      { error: 'تعذر إنشاء جلسة آمنة لهذا الحساب حالياً. استخدم الدخول عبر رمز واتساب.' },
+      { error: 'تعذر إنشاء جلسة آمنة لهذا الحساب حالياً. استخدم الدخول عبر رمز SMS.' },
       { status: 500 }
     );
   }

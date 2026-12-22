@@ -57,7 +57,10 @@ export async function GET(req: NextRequest) {
     .limit(150);
 
   if (q) {
-    query = query.or(`phone.ilike.%${q}%,full_name.ilike.%${q}%,email.ilike.%${q}%`);
+    const safeQ = q.replace(/[,()%_\\*]/g, ' ').trim();
+    if (safeQ) {
+      query = query.or(`phone.ilike.%${safeQ}%,full_name.ilike.%${safeQ}%,email.ilike.%${safeQ}%`);
+    }
   }
 
   const { data, error } = await query;

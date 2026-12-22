@@ -8,7 +8,7 @@ import {
   isAdminPasscodeConfigured,
   verifyAdminPasscode,
 } from '@/lib/security/admin-gate';
-import { checkRateLimit, getClientIp, logSecurityEvent, verifySameOrigin } from '@/lib/security/guards';
+import { checkRateLimit, getClientIp, hashForLog, logSecurityEvent, verifySameOrigin } from '@/lib/security/guards';
 
 const unlockSchema = z.object({
   passcode: z.string().min(1, 'أدخل كلمة مرور الإدارة.').max(200),
@@ -32,8 +32,8 @@ export async function POST(req: NextRequest) {
   }
 
   const supabase = getSupabaseAdminClient();
-  const ip = getClientIp(req);
-  const rate = await checkRateLimit(supabase, `admin_gate:${ip}`, 8, 300, 600);
+  const ipHash = hashForLog(getClientIp(req));
+  const rate = await checkRateLimit(supabase, `admin_gate:${ipHash}`, 8, 300, 600);
   if (!rate.allowed) {
     return NextResponse.json(
       { error: `محاولات خاطئة متكررة. انتظر ${rate.retryAfter} ثانية ثم أعد المحاولة.` },

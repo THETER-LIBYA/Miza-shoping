@@ -476,8 +476,8 @@ export function AdminSettingsView({
 }) {
   const [storeName, setStoreName] = useState('MIZA - ميزا شوب');
   const [tagline, setTagline] = useState('كل ما تحتاجه في عالم التطبيقات والويب');
-  const [supportEmail, setSupportEmail] = useState('support@miza.ly');
-  const [supportPhone, setSupportPhone] = useState('+218');
+  const [supportEmail, setSupportEmail] = useState('info@ZARKON.ly');
+  const [supportPhone, setSupportPhone] = useState('+218913004448');
   const [topupMin, setTopupMin] = useState('10');
   const [topupMax, setTopupMax] = useState('5000');
   const [mypayNotice, setMypayNotice] = useState('تتم عمليات شحن المحفظة تلقائياً بعد تأكيد بوابة MyPay.');

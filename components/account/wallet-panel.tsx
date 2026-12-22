@@ -86,17 +86,18 @@ export function WalletPanel() {
 
   const handleReconcileDeposit = useCallback(
     async (depositId: string, silentPending = false) => {
-      if (!accessToken) return;
+      if (!user) return;
       setReconcilingId(depositId);
       try {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'ZarnixStore',
+        };
+        if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
         const res = await fetch('/api/payments/mypay/reconcile', {
           method: 'POST',
           credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'ZarnixStore',
-            Authorization: `Bearer ${accessToken}`,
-          },
+          headers,
           body: JSON.stringify({ deposit_id: depositId }),
         });
         const data = (await res.json().catch(() => ({}))) as {
@@ -123,7 +124,7 @@ export function WalletPanel() {
         setReconcilingId(null);
       }
     },
-    [accessToken, loadDeposits, refreshUserData, showToast]
+    [user, accessToken, loadDeposits, refreshUserData, showToast]
   );
 
   // When returning from MyPay checkout (return_url / cancel_url), reconcile official GET /payment/status
@@ -155,7 +156,7 @@ export function WalletPanel() {
   );
 
   const handleStartTopup = async () => {
-    if (!user || !accessToken) {
+    if (!user) {
       setTopupOpen(false);
       setAuthModalOpen(true);
       return;
@@ -173,14 +174,15 @@ export function WalletPanel() {
 
     setSubmitting(true);
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'ZarnixStore',
+      };
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
       const res = await fetch('/api/payments/mypay/create', {
         method: 'POST',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers,
         body: JSON.stringify({
           amount_lyd: Number(numericAmount.toFixed(2)),
           payment_method: normalizeMyPayGatewayAlias(activeMethod),
@@ -473,7 +475,7 @@ export function WalletPanel() {
             {enabledMethodObjects.length === 0 ? (
               <div className="rounded-2xl bg-[#F4F0FC] p-3.5 text-xs text-[#656583] mb-4 leading-relaxed">
                 <p className="font-bold text-[#17183F] mb-1">
-                  لا توجد وسائل دفع مفعّلة حالياً في MYPAY_ENABLED_METHODS
+                  لا توجد وسائل دفع إلكترونية مفعّلة حالياً
                 </p>
                 يدعم التكامل: يسر باي، سداد، إدفع لي، صحارى باي، مصرفي باي، معاملات، وموبي كاش
                 بمجرد تفعيلها لدى حساب التاجر في MyPay.

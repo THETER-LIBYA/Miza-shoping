@@ -49,25 +49,34 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'انتهت صلاحية التحدي أو تم استخدامه مسبقاً.' }, { status: 400 });
   }
 
-  const { rpID, origin } = getRelyingPartyConfig(req);
+  const { rpID, expectedOrigins } = getRelyingPartyConfig(req);
 
   let verification;
   try {
     verification = await verifyRegistrationResponse({
       response: regResponse,
       expectedChallenge: clientChallenge,
-      expectedOrigin: origin,
+      expectedOrigin: expectedOrigins,
       expectedRPID: rpID,
       requireUserVerification: true,
     });
   } catch (err) {
+    const reason = err instanceof Error ? err.message : 'unknown';
     await logSecurityEvent(auth.supabase, req, {
       user_id: auth.userId,
       event_type: 'passkey_register_verify_failed',
       severity: 'warning',
-      metadata: { reason: err instanceof Error ? err.message : 'unknown' },
+      metadata: { reason, rpID, expectedOrigins },
     });
-    return NextResponse.json({ error: 'فشل التحقق من مفتاح البصمة.' }, { status: 400 });
+    const isOriginIssue = /origin|rpid|rp id/i.test(reason);
+    return NextResponse.json(
+      {
+        error: isOriginIssue
+          ? 'نطاق الموقع غير مطابق لإعدادات البصمة. تأكد من فتح الموقع عبر النطاق الرسمي HTTPS.'
+          : 'فشل التحقق من مفتاح البصمة. حاول مجدداً.',
+      },
+      { status: 400 }
+    );
   }
 
   if (!verification.verified || !verification.registrationInfo) {
@@ -96,7 +105,13 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (insertErr) {
-    return NextResponse.json({ error: 'تعذر حفظ البصمة. قد يكون هذا الجهاز مسجلاً مسبقاً.' }, { status: 409 });
+    if (insertErr.code === '23505') {
+      return NextResponse.json({ error: 'هذا الجهاز مسجل مسبقاً في حسابك.' }, { status: 409 });
+    }
+    return NextResponse.json(
+      { error: 'تعذر حفظ البصمة في قاعدة البيانات. تأكد من تنفيذ ترحيلات قاعدة البيانات.' },
+      { status: 500 }
+    );
   }
 
   await logSecurityEvent(auth.supabase, req, {

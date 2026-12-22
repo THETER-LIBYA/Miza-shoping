@@ -1,19 +1,20 @@
+import { cache } from 'react';
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { INITIAL_PRODUCTS } from '@/lib/catalog-data';
 import { getSupabasePublicServerClient } from '@/lib/supabase/admin';
 import { ProductDetailsView } from '@/components/store/product-details-view';
 import { AuthModal } from '@/components/auth/auth-modal';
+import {
+  buildBreadcrumbJsonLd,
+  buildProductJsonLd,
+  safeJsonLd,
+  toAbsoluteUrl,
+  truncateSeoText,
+} from '@/lib/seo';
 import type { Product } from '@/types/zarnix';
 
-export default async function ProductPage({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}) {
-  const { slug } = await params;
-
-  let product: Product | undefined;
-
+const getProductBySlug = cache(async (slug: string): Promise<Product | undefined> => {
   const supabase = getSupabasePublicServerClient();
   if (supabase) {
     const { data } = await supabase
@@ -27,7 +28,7 @@ export default async function ProductPage({
     if (data) {
       const raw = data as Record<string, unknown>;
       const dels = (raw.product_deliverables as Product['deliverables']) ?? [];
-      product = {
+      return {
         ...data,
         media: (raw.product_media as Product['media']) ?? [],
         specs: (raw.product_specs as Product['specs']) ?? [],
@@ -40,16 +41,91 @@ export default async function ProductPage({
     }
   }
 
+  return INITIAL_PRODUCTS.find((p) => p.slug === slug);
+});
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const product = await getProductBySlug(slug);
   if (!product) {
-    product = INITIAL_PRODUCTS.find((p) => p.slug === slug);
+    return {
+      title: 'المنتج غير موجود',
+      robots: { index: false, follow: false },
+    };
   }
+
+  const title = truncateSeoText(product.title_ar, 56);
+  const description = truncateSeoText(
+    product.short_description_ar ||
+      product.description_ar ||
+      `${product.title_ar} — ${product.subtitle_ar} متوفر الآن عبر متجر ميزا شوب من زاركون.`,
+    158
+  );
+  const canonicalUrl = toAbsoluteUrl(`/products/${product.slug}`);
+  const ogImage = product.thumbnail_url
+    ? toAbsoluteUrl(product.thumbnail_url)
+    : toAbsoluteUrl('/images/zarkon/zarkon-tripoli-office.jpg');
+
+  return {
+    title,
+    description,
+    alternates: {
+      canonical: `/products/${product.slug}`,
+    },
+    openGraph: {
+      title: `${title} | MIZA - ميزا شوب`,
+      description,
+      url: canonicalUrl,
+      type: 'website',
+      locale: 'ar_LY',
+      images: [
+        {
+          url: ogImage,
+          alt: product.title_ar,
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: `${title} | MIZA - ميزا شوب`,
+      description,
+      images: [ogImage],
+    },
+  };
+}
+
+export default async function ProductPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+  const product = await getProductBySlug(slug);
 
   if (!product) {
     notFound();
   }
 
+  const productLd = buildProductJsonLd(product);
+  const breadcrumbLd = buildBreadcrumbJsonLd([
+    { name: 'الرئيسية — MIZA ميزا شوب', path: '/' },
+    { name: product.title_ar, path: `/products/${product.slug}` },
+  ]);
+
   return (
     <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(productLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumbLd) }}
+      />
       <ProductDetailsView product={product} />
       <AuthModal />
     </>

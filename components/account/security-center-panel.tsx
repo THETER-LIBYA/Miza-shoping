@@ -35,10 +35,11 @@ const DEFAULT_PREFS: NotificationPreferences = {
 };
 
 export function SecurityCenterPanel() {
-  const { user, setAuthModalOpen, showToast } = useStore();
+  const { user, accessToken, setAuthModalOpen, showToast } = useStore();
   const [devices, setDevices] = useState<PasskeyDevice[]>([]);
   const [prefs, setPrefs] = useState<NotificationPreferences>(DEFAULT_PREFS);
   const [loading, setLoading] = useState(true);
+  const [needsMigration, setNeedsMigration] = useState(false);
   const [registering, setRegistering] = useState(false);
   const [testingStepUp, setTestingStepUp] = useState(false);
   const [deviceLabel, setDeviceLabel] = useState('');
@@ -46,6 +47,15 @@ export function SecurityCenterPanel() {
     supported: false,
     platformAvailable: false,
   });
+
+  const authHeaders = useCallback(
+    (extra?: Record<string, string>) => {
+      const h: Record<string, string> = { 'X-Requested-With': 'ZarnixStore', ...extra };
+      if (accessToken) h.Authorization = `Bearer ${accessToken}`;
+      return h;
+    },
+    [accessToken]
+  );
 
   const loadSecurityData = useCallback(async () => {
     if (!user) return;
@@ -55,17 +65,18 @@ export function SecurityCenterPanel() {
         checkBiometricSupport(),
         fetch('/api/auth/passkey/devices', {
           credentials: 'include',
-          headers: { 'X-Requested-With': 'ZarnixStore' },
+          headers: authHeaders(),
         }),
         fetch('/api/notifications/preferences', {
           credentials: 'include',
-          headers: { 'X-Requested-With': 'ZarnixStore' },
+          headers: authHeaders(),
         }),
       ]);
       setSupport(sup);
       if (devRes.ok) {
-        const d = (await devRes.json()) as { devices?: PasskeyDevice[] };
+        const d = (await devRes.json()) as { devices?: PasskeyDevice[]; needsMigration?: boolean };
         setDevices(d.devices ?? []);
+        setNeedsMigration(Boolean(d.needsMigration));
       }
       if (prefRes.ok) {
         const p = (await prefRes.json()) as { preferences?: NotificationPreferences };
@@ -74,7 +85,7 @@ export function SecurityCenterPanel() {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, authHeaders]);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -86,7 +97,7 @@ export function SecurityCenterPanel() {
   const handleEnroll = async () => {
     setRegistering(true);
     try {
-      const res = await registerBiometricPasskey(deviceLabel.trim() || undefined);
+      const res = await registerBiometricPasskey(deviceLabel.trim() || undefined, accessToken);
       if (!res.ok) {
         showToast(res.error || 'تعذر تسجيل البصمة.', 'error');
         return;
@@ -103,7 +114,7 @@ export function SecurityCenterPanel() {
     const res = await fetch(`/api/auth/passkey/devices?id=${encodeURIComponent(id)}`, {
       method: 'DELETE',
       credentials: 'include',
-      headers: { 'X-Requested-With': 'ZarnixStore' },
+      headers: authHeaders(),
     });
     if (res.ok) {
       showToast('تم إلغاء الجهاز الموثوق بنجاح', 'info');
@@ -123,10 +134,13 @@ export function SecurityCenterPanel() {
     const res = await fetch('/api/notifications/preferences', {
       method: 'PATCH',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ZarnixStore' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ [key]: nextVal }),
     });
-    const data = (await res.json()) as { preferences?: NotificationPreferences; error?: string };
+    const data = (await res.json().catch(() => ({}))) as {
+      preferences?: NotificationPreferences;
+      error?: string;
+    };
     if (!res.ok) {
       setPrefs((prev) => ({ ...prev, [key]: !nextVal }));
       showToast(data.error || 'تعذر تحديث إعداد الحماية.', 'error');
@@ -139,7 +153,7 @@ export function SecurityCenterPanel() {
   const handleTestStepUp = async () => {
     setTestingStepUp(true);
     try {
-      const res = await verifyBiometricStepUp('security');
+      const res = await verifyBiometricStepUp('security', accessToken);
       if (res.ok) {
         showToast('تم التحقق من هويتك بالبصمة بنجاح', 'success');
       } else {
@@ -198,6 +212,11 @@ export function SecurityCenterPanel() {
           <Plus className="h-4 w-4 text-[#702BE8]" />
           <span>إضافة بصمة / جهاز موثوق (Face ID / Touch ID)</span>
         </h3>
+        {needsMigration && (
+          <p className="rounded-xl bg-rose-50 p-3 text-[11px] font-bold text-rose-800">
+            جداول البصمة غير جاهزة في قاعدة البيانات بعد. تأكد من تنفيذ جميع ملفات الترحيل SQL.
+          </p>
+        )}
         {!support.supported && (
           <p className="rounded-xl bg-amber-50 p-3 text-[11px] font-bold text-amber-800">
             متصفحك الحالي لا يدعم مفاتيح المرور البيومترية (WebAuthn). جرّب متصفحاً حديثاً عبر HTTPS.

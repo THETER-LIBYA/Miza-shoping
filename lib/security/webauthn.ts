@@ -13,23 +13,91 @@ export interface RelyingPartyConfig {
   rpName: string;
   rpID: string;
   origin: string;
+  expectedOrigins: string[];
+}
+
+function normalizeOrigin(raw?: string): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    return u.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function normalizeRpId(raw?: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return null;
+  try {
+    if (trimmed.includes('://')) {
+      return new URL(trimmed).hostname.replace(/^\.+|\.+$/g, '');
+    }
+  } catch {
+    // fallback to string cleanup
+  }
+  return trimmed.split('/')[0].split(':')[0].replace(/^\.+|\.+$/g, '') || null;
+}
+
+function isHostWithinRpId(hostname: string, rpID: string): boolean {
+  const h = hostname.toLowerCase();
+  const r = rpID.toLowerCase();
+  return h === r || h.endsWith(`.${r}`);
 }
 
 export function getRelyingPartyConfig(req: NextRequest): RelyingPartyConfig {
   const rpName = process.env.WEBAUTHN_RP_NAME?.trim() || 'MIZA - ميزا شوب';
-  const envOrigin = process.env.WEBAUTHN_ORIGIN?.trim();
-  const envRpId = process.env.WEBAUTHN_RP_ID?.trim();
-  if (envOrigin && envRpId) return { rpName, rpID: envRpId, origin: envOrigin };
+  const envOrigin = normalizeOrigin(process.env.WEBAUTHN_ORIGIN);
+  const envRpId = normalizeRpId(process.env.WEBAUTHN_RP_ID);
 
-  const proto =
-    req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() ||
+  const protoRaw =
+    req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase() ||
     (req.nextUrl.protocol === 'https:' ? 'https' : 'http');
-  const rawHost =
+  const proto = protoRaw === 'https' ? 'https' : 'http';
+  const rawHost = (
     req.headers.get('x-forwarded-host')?.split(',')[0]?.trim() ||
     req.headers.get('host') ||
-    req.nextUrl.host;
-  const hostname = rawHost.split(':')[0].toLowerCase();
-  return { rpName, rpID: envRpId || hostname, origin: envOrigin || `${proto}://${rawHost}` };
+    req.nextUrl.host
+  ).toLowerCase();
+  const reqHostname = rawHost.split(':')[0];
+  const reqOrigin = normalizeOrigin(`${proto}://${rawHost}`);
+
+  const envOriginHostname = envOrigin ? new URL(envOrigin).hostname : null;
+  const rpID = envRpId || (envOriginHostname ? envOriginHostname.replace(/^www\./, '') : reqHostname);
+
+  const originSet = new Set<string>();
+  if (envOrigin) {
+    originSet.add(envOrigin);
+    try {
+      const u = new URL(envOrigin);
+      if (u.protocol === 'https:' && isHostWithinRpId(u.hostname, rpID)) {
+        const altHost = u.hostname.startsWith('www.') ? u.hostname.slice(4) : `www.${u.hostname}`;
+        if (isHostWithinRpId(altHost, rpID)) {
+          originSet.add(`${u.protocol}//${altHost}${u.port ? `:${u.port}` : ''}`.toLowerCase());
+        }
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }
+
+  if (reqOrigin && isHostWithinRpId(reqHostname, rpID)) {
+    originSet.add(reqOrigin);
+  }
+
+  if (originSet.size === 0 && reqOrigin) {
+    originSet.add(reqOrigin);
+  }
+
+  const origin = envOrigin || reqOrigin || `https://${rpID}`;
+  return {
+    rpName,
+    rpID,
+    origin,
+    expectedOrigins: Array.from(originSet),
+  };
 }
 
 export async function saveChallenge(

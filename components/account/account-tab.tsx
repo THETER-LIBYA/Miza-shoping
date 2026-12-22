@@ -48,20 +48,24 @@ export function AccountTab() {
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   const handleDownload = async (orderItemId: string) => {
-    if (!accessToken) return;
+    if (!user) {
+      setAuthModalOpen(true);
+      return;
+    }
     setDownloadingId(orderItemId);
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'ZarnixStore',
+      };
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
       const res = await fetch('/api/deliveries/signed-url', {
         method: 'POST',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers,
         body: JSON.stringify({ order_item_id: orderItemId }),
       });
-      const data = (await res.json()) as { signed_url?: string; error?: string };
+      const data = (await res.json().catch(() => ({}))) as { signed_url?: string; error?: string };
       if (!res.ok || !data.signed_url) {
         showToast(data.error || 'تعذر تجهيز رابط التنزيل', 'error');
         return;
@@ -126,7 +130,7 @@ export function AccountTab() {
                       </span>
                     </div>
                     <div className="space-y-2 border-t border-[#702BE8]/10 pt-2.5">
-                      {order.items.map((item) => (
+                      {(order.items ?? []).map((item) => (
                         <div key={item.id} className="rounded-2xl bg-[#F7F4FE] p-3 text-xs space-y-1.5">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-extrabold text-[#17183F]">{item.title_snapshot}</span>

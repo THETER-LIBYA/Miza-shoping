@@ -67,7 +67,7 @@ export function EditProfilePanel() {
         .update({ full_name: fullName.trim(), email: email.trim() || null })
         .eq('id', user.id);
       if (error) {
-        showToast('تعذر حفظ البيانات حالياً.', 'error');
+        showToast(error.message || 'تعذر حفظ البيانات حالياً.', 'error');
         return;
       }
       await refreshUserData();
@@ -157,7 +157,8 @@ export function SupportPanel() {
         <MessageSquare className="mx-auto h-10 w-10 text-[#702BE8]" />
         <h2 className="text-base font-black text-[#17183F]">الدعم الفني</h2>
         <p className="text-xs text-[#656583] leading-relaxed">
-          سجّل دخولك لفتح تذكرة دعم ومتابعة الردود مباشرة، أو راسلنا عبر support@zarnixstore.ly
+          سجّل دخولك لفتح تذكرة دعم ومتابعة الردود مباشرة، أو راسلنا عبر{' '}
+          <span dir="ltr" className="font-bold text-[#4F20C7]">info@ZARKON.ly</span>
         </p>
         <button
           type="button"
@@ -295,13 +296,18 @@ export function SupportPanel() {
                     const body = replyText[t.id]?.trim();
                     const supabase = getSupabaseBrowserClient();
                     if (!body || !supabase) return;
-                    await supabase.from('support_messages').insert({
+                    const { error: replyErr } = await supabase.from('support_messages').insert({
                       ticket_id: t.id,
                       sender_id: user.id,
                       is_staff_reply: false,
                       message_body: body,
                     });
+                    if (replyErr) {
+                      showToast('تعذر إرسال الرد حالياً. حاول مجدداً.', 'error');
+                      return;
+                    }
                     setReplyText((p) => ({ ...p, [t.id]: '' }));
+                    showToast('تم إرسال ردك بنجاح', 'success');
                     await loadTickets();
                   }}
                   className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#702BE8] text-white"

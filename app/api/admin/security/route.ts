@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireStaff } from '@/lib/admin-auth';
+import { isResalaConfigured } from '@/lib/resala';
 import { isWebPushConfigured } from '@/lib/web-push';
 
 export async function GET(req: NextRequest) {
@@ -59,6 +60,10 @@ export async function GET(req: NextRequest) {
   const pushConfigured = isWebPushConfigured();
   const hasServiceKey = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY);
   const hasWebhookSecret = Boolean(process.env.MYPAY_WEBHOOK_SECRET);
+  const hasResala = isResalaConfigured();
+  const hasWebAuthnDomain = Boolean(
+    process.env.WEBAUTHN_ORIGIN?.trim() && process.env.WEBAUTHN_RP_ID?.trim()
+  );
 
   const checklist = [
     {
@@ -75,6 +80,16 @@ export async function GET(req: NextRequest) {
       id: 'migration',
       label: 'جداول الأمان والقيود غير القابلة للتعديل (Migration 0005)',
       ok: migrationReady,
+    },
+    {
+      id: 'resala',
+      label: 'خدمة رسائل التحقق Resala SMS OTP متصلة',
+      ok: hasResala,
+    },
+    {
+      id: 'webauthn_domain',
+      label: 'تحديد نطاق البصمة الرسمي (WEBAUTHN_ORIGIN / WEBAUTHN_RP_ID)',
+      ok: hasWebAuthnDomain,
     },
     {
       id: 'admin_passkey',

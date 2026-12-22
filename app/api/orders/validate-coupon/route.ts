@@ -1,18 +1,36 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
+import { checkRateLimit, getClientIp, hashForLog, verifySameOrigin } from '@/lib/security/guards';
 
 const schema = z.object({
-  code: z.string().min(2).max(40),
+  code: z
+    .string()
+    .trim()
+    .min(2)
+    .max(40)
+    .regex(/^[A-Za-z0-9_-]+$/, 'رمز الكوبون يحتوي على أحرف غير صالحة.'),
   subtotal_lyd: z.number().positive(),
 });
 
 export async function POST(req: NextRequest) {
+  if (!verifySameOrigin(req)) {
+    return NextResponse.json({ error: 'مصدر الطلب غير موثوق.' }, { status: 403 });
+  }
+
   const supabaseAdmin = getSupabaseAdminClient();
   if (!supabaseAdmin) {
     return NextResponse.json(
       { error: 'التحقق من الكوبونات يتطلب ربط Supabase أولاً.' },
       { status: 503 }
+    );
+  }
+
+  const rl = await checkRateLimit(supabaseAdmin, `coupon:${hashForLog(getClientIp(req))}`, 20, 60, 120);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: 'محاولات متكررة. انتظر قليلاً ثم أعد المحاولة.' },
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfter) } }
     );
   }
 
@@ -28,14 +46,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'أدخل رمز كوبون صحيح.' }, { status: 400 });
   }
 
+  const normalizedCode = parsed.data.code.trim();
   const { data: coupon, error } = await supabaseAdmin
     .from('coupons')
     .select('*')
-    .ilike('code', parsed.data.code.trim())
+    .ilike('code', normalizedCode)
     .eq('is_active', true)
-    .single();
+    .maybeSingle();
 
-  if (error || !coupon) {
+  if (error || !coupon || String(coupon.code).toUpperCase() !== normalizedCode.toUpperCase()) {
     return NextResponse.json({ error: 'الكوبون غير صالح أو منتهي الصلاحية.' }, { status: 404 });
   }
 

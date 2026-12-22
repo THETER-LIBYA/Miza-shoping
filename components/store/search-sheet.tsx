@@ -12,7 +12,12 @@ export function SearchSheet() {
   const [deliveryFilter, setDeliveryFilter] = useState<string>('all');
   const [onlyDiscount, setOnlyDiscount] = useState(false);
   const [onlyBestSeller, setOnlyBestSeller] = useState(false);
-  const [maxPrice, setMaxPrice] = useState<number>(2000);
+  const catalogMaxPrice = useMemo(() => {
+    const highest = products.reduce((m, p) => Math.max(m, Number(p.price_lyd) || 0), 2000);
+    return Math.max(2000, Math.ceil(highest / 500) * 500);
+  }, [products]);
+  const [maxPrice, setMaxPrice] = useState<number | null>(null);
+  const effectiveMaxPrice = maxPrice ?? catalogMaxPrice;
   const [sortBy, setSortBy] = useState<'newest' | 'price_asc' | 'price_desc' | 'rating'>('newest');
 
   const results = useMemo(() => {
@@ -21,7 +26,7 @@ export function SearchSheet() {
       if (deliveryFilter !== 'all' && p.delivery_type !== deliveryFilter) return false;
       if (onlyDiscount && !(p.original_price_lyd && p.original_price_lyd > p.price_lyd)) return false;
       if (onlyBestSeller && !p.is_best_seller) return false;
-      if (p.price_lyd > maxPrice) return false;
+      if (p.price_lyd > effectiveMaxPrice) return false;
       if (!q) return true;
       const cat = categories.find((c) => c.id === p.category_id);
       return (
@@ -36,7 +41,7 @@ export function SearchSheet() {
     if (sortBy === 'price_desc') return [...list].sort((a, b) => b.price_lyd - a.price_lyd);
     if (sortBy === 'rating') return [...list].sort((a, b) => b.rating_avg - a.rating_avg);
     return list;
-  }, [products, categories, query, deliveryFilter, onlyDiscount, onlyBestSeller, maxPrice, sortBy]);
+  }, [products, categories, query, deliveryFilter, onlyDiscount, onlyBestSeller, effectiveMaxPrice, sortBy]);
 
   if (!searchOpen) return null;
 
@@ -124,13 +129,13 @@ export function SearchSheet() {
           </div>
           <div className="flex items-center justify-between gap-3 text-[11px] font-bold text-[#656583]">
             <label className="flex flex-1 items-center gap-2">
-              <span className="shrink-0">السعر الأقصى: {formatLYD(maxPrice)}</span>
+              <span className="shrink-0">السعر الأقصى: {formatLYD(effectiveMaxPrice)}</span>
               <input
                 type="range"
                 min={50}
-                max={2000}
+                max={catalogMaxPrice}
                 step={50}
-                value={maxPrice}
+                value={effectiveMaxPrice}
                 onChange={(e) => setMaxPrice(Number(e.target.value))}
                 className="w-full accent-[#702BE8]"
               />

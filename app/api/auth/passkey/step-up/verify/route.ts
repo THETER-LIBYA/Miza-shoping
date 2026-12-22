@@ -72,13 +72,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'هذا الجهاز غير مرتبط بحسابك.' }, { status: 403 });
   }
 
-  const { rpID, origin } = getRelyingPartyConfig(req);
+  const { rpID, expectedOrigins } = getRelyingPartyConfig(req);
   let verification;
   try {
     verification = await verifyAuthenticationResponse({
       response: authResponse,
       expectedChallenge: clientChallenge,
-      expectedOrigin: origin,
+      expectedOrigin: expectedOrigins,
       expectedRPID: rpID,
       requireUserVerification: true,
       credential: {
@@ -90,8 +90,23 @@ export async function POST(req: NextRequest) {
           : undefined,
       },
     });
-  } catch {
-    return NextResponse.json({ error: 'فشل التحقق من البصمة.' }, { status: 401 });
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : 'unknown';
+    await logSecurityEvent(auth.supabase, req, {
+      user_id: auth.userId,
+      event_type: 'passkey_step_up_verify_failed',
+      severity: 'warning',
+      metadata: { purpose, reason, rpID, expectedOrigins },
+    });
+    const isOriginIssue = /origin|rpid|rp id/i.test(reason);
+    return NextResponse.json(
+      {
+        error: isOriginIssue
+          ? 'نطاق الموقع غير مطابق لمفتاح البصمة المسجل.'
+          : 'فشل التحقق من البصمة.',
+      },
+      { status: 401 }
+    );
   }
 
   if (!verification.verified) {

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireStaff, writeAuditLog } from '@/lib/admin-auth';
 import { isSafeRelativeOrHttpUrl } from '@/lib/security/guards';
+import { dispatchPushToUsers } from '@/lib/web-push';
 
 const safeOptionalUrl = z
   .string()
@@ -46,7 +47,10 @@ export async function GET(req: NextRequest) {
     query = query.eq('status', statusFilter);
   }
   if (q) {
-    query = query.ilike('order_number', `%${q}%`);
+    const safeQ = q.replace(/[%_\\*]/g, '').trim();
+    if (safeQ) {
+      query = query.ilike('order_number', `%${safeQ}%`);
+    }
   }
 
   const { data, error } = await query;
@@ -100,7 +104,7 @@ export async function PATCH(req: NextRequest) {
   }
 
   let refundedAmount = 0;
-  if (refund_to_wallet && status === 'refunded' && Number(orderRow.total_lyd) > 0) {
+  if (refund_to_wallet && status === 'refunded' && orderRow.status !== 'refunded' && Number(orderRow.total_lyd) > 0) {
     const refundRef = `ref_${orderRow.id}`;
     const { data: existingRef } = await auth.supabase
       .from('wallet_ledger')
@@ -168,13 +172,23 @@ export async function PATCH(req: NextRequest) {
           ? `تم استرداد ${refundedAmount} د.ل لمحفظتك`
           : 'تم استرداد الطلب'
         : 'تم إلغاء الطلب';
-    await auth.supabase.from('notifications').insert({
-      user_id: orderRow.user_id,
-      title_ar: title,
-      body_ar: `تم تحديث حالة الطلب رقم ${orderRow.order_number}. يمكنك مراجعة التفاصيل في قسم مشترياتي.`,
-      category: 'order',
-      action_href: '/?tab=account&section=orders',
-    });
+    const bodyText = `تم تحديث حالة الطلب رقم ${orderRow.order_number}. يمكنك مراجعة التفاصيل في قسم مشترياتي.`;
+    await Promise.all([
+      auth.supabase.from('notifications').insert({
+        user_id: orderRow.user_id,
+        title_ar: title,
+        body_ar: bodyText,
+        category: 'order',
+        action_href: '/?tab=account&section=orders',
+      }),
+      dispatchPushToUsers(auth.supabase, [orderRow.user_id], {
+        title,
+        body: bodyText,
+        category: 'order',
+        action_href: '/?tab=account&section=orders',
+        tag: `miza-order-${orderRow.id}`,
+      }),
+    ]);
   }
 
   return NextResponse.json({ ok: true, refunded_amount: refundedAmount });

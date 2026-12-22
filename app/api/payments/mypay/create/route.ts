@@ -120,7 +120,7 @@ export async function POST(req: NextRequest) {
     // Official MyPay flow: request a fresh single-session access_token per order
     const accessToken = await createMyPayAccessToken();
     const mypayBaseUrl = getMyPayBaseUrl()!;
-    const rawAppBase = process.env.APP_BASE_URL?.trim();
+    const rawAppBase = (process.env.APP_BASE_URL || process.env.APP_URL || '').trim();
     const appBaseUrl = (rawAppBase && rawAppBase.startsWith('http') ? rawAppBase : req.nextUrl.origin).replace(
       /\/+$/,
       ''

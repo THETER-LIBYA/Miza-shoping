@@ -63,6 +63,7 @@ function getCategoryStyle(category: string) {
 export function NotificationsCenter() {
   const {
     user,
+    accessToken,
     status,
     notifications,
     unreadNotifications,
@@ -71,6 +72,15 @@ export function NotificationsCenter() {
     refreshUserData,
     showToast,
   } = useStore();
+
+  const authHeaders = useCallback(
+    (extra?: Record<string, string>) => {
+      const h: Record<string, string> = { 'X-Requested-With': 'ZarnixStore', ...extra };
+      if (accessToken) h.Authorization = `Bearer ${accessToken}`;
+      return h;
+    },
+    [accessToken]
+  );
 
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [showPrefs, setShowPrefs] = useState(false);
@@ -87,7 +97,7 @@ export function NotificationsCenter() {
     try {
       const res = await fetch('/api/notifications/preferences', {
         credentials: 'include',
-        headers: { 'X-Requested-With': 'ZarnixStore' },
+        headers: authHeaders(),
       });
       if (res.ok) {
         const data = (await res.json()) as { preferences?: NotificationPreferences };
@@ -101,7 +111,7 @@ export function NotificationsCenter() {
     } finally {
       setPrefsLoading(false);
     }
-  }, [user]);
+  }, [user, authHeaders]);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -117,7 +127,7 @@ export function NotificationsCenter() {
       const res = await fetch('/api/notifications/preferences', {
         method: 'PATCH',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ZarnixStore' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ [key]: nextVal }),
       });
       const data = (await res.json()) as { preferences?: NotificationPreferences; error?: string };
@@ -171,7 +181,7 @@ export function NotificationsCenter() {
       const res = await fetch('/api/notifications', {
         method: 'PATCH',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ZarnixStore' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ markAll: true }),
       });
       if (res.ok) {
@@ -189,7 +199,7 @@ export function NotificationsCenter() {
       const res = await fetch('/api/notifications?clear_read=1', {
         method: 'DELETE',
         credentials: 'include',
-        headers: { 'X-Requested-With': 'ZarnixStore' },
+        headers: authHeaders(),
       });
       if (res.ok) {
         await refreshUserData();
@@ -206,7 +216,7 @@ export function NotificationsCenter() {
       const res = await fetch(`/api/notifications?id=${encodeURIComponent(id)}`, {
         method: 'DELETE',
         credentials: 'include',
-        headers: { 'X-Requested-With': 'ZarnixStore' },
+        headers: authHeaders(),
       });
       if (res.ok) {
         await refreshUserData();
@@ -222,9 +232,9 @@ export function NotificationsCenter() {
       const res = await fetch('/api/notifications/test', {
         method: 'POST',
         credentials: 'include',
-        headers: { 'X-Requested-With': 'ZarnixStore' },
+        headers: authHeaders(),
       });
-      const data = (await res.json()) as { ok?: boolean; error?: string };
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok) {
         showToast(data.error || 'تعذر إرسال الإشعار التجريبي.', 'error');
         return;

@@ -16,6 +16,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const body = (await req.json().catch(() => ({}))) as { preferPlatform?: boolean };
+  const preferPlatform = Boolean(body?.preferPlatform);
+
   const { rpName, rpID } = getRelyingPartyConfig(req);
   const [{ data: existing }, { data: profile }] = await Promise.all([
     auth.supabase
@@ -50,8 +53,9 @@ export async function POST(req: NextRequest) {
     timeout: 60000,
     excludeCredentials,
     authenticatorSelection: {
-      residentKey: 'preferred',
+      residentKey: preferPlatform ? 'required' : 'preferred',
       userVerification: 'required',
+      ...(preferPlatform ? { authenticatorAttachment: 'platform' } : {}),
     },
   });
 

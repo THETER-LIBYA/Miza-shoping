@@ -4,6 +4,7 @@ import type { AuthenticatorTransport } from '@simplewebauthn/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit, getClientIp, hashForLog, verifySameOrigin } from '@/lib/security/guards';
 import { getRelyingPartyConfig, saveChallenge } from '@/lib/security/webauthn';
+import { normalizeLibyanPhone } from '@/lib/format';
 
 export async function POST(req: NextRequest) {
   if (!verifySameOrigin(req)) {
@@ -33,11 +34,24 @@ export async function POST(req: NextRequest) {
   let allowCredentials: Array<{ id: string; transports?: AuthenticatorTransport[] }> | undefined;
 
   if (rawPhone && rawPhone.length >= 7) {
-    const normalized = rawPhone.startsWith('+') ? rawPhone : `+${rawPhone}`;
+    const libyan = normalizeLibyanPhone(rawPhone);
+    const digits = rawPhone.replace(/\D/g, '');
+    const candidates = Array.from(
+      new Set(
+        [
+          libyan,
+          libyan ? libyan.slice(1) : null,
+          rawPhone.startsWith('+') ? rawPhone : `+${digits}`,
+          digits,
+        ].filter((v): v is string => Boolean(v))
+      )
+    );
+
     const { data: profile } = await supabase
       .from('profiles')
       .select('id')
-      .eq('phone', normalized)
+      .in('phone', candidates)
+      .limit(1)
       .maybeSingle();
 
     if (profile?.id) {

@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Loader2, Minus, Plus, ShoppingCart, Tag, Trash2, Wallet } from 'lucide-react';
+import { Loader2, Minus, Plus, ShoppingCart, Tag, Trash2, Wallet, X } from 'lucide-react';
 import { useStore } from '@/context/store-context';
 import { formatLYD, getDeliveryTypeMeta } from '@/lib/format';
 import { verifyBiometricStepUp } from '@/lib/biometrics-client';
@@ -40,10 +40,16 @@ export function CartTab() {
     try {
       const res = await fetch('/api/orders/validate-coupon', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ZarnixStore' },
         body: JSON.stringify({ code: couponCode.trim(), subtotal_lyd: cartSubtotal }),
       });
-      const data = (await res.json()) as { ok?: boolean; code?: string; discount_lyd?: number; error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        code?: string;
+        discount_lyd?: number;
+        error?: string;
+      };
       if (!res.ok || !data.ok) {
         showToast(data.error || 'تعذر تطبيق الكوبون', 'error');
         return;
@@ -60,34 +66,35 @@ export function CartTab() {
 
   const handleCheckout = async (retryAfterStepUp = false) => {
     setCheckoutError(null);
-    if (!user || !accessToken) {
+    if (!user) {
       setAuthModalOpen(true);
       return;
     }
 
     setCheckoutLoading(true);
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'ZarnixStore',
+      };
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
       const res = await fetch('/api/orders/purchase', {
         method: 'POST',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'ZarnixStore',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers,
         body: JSON.stringify({
           items: cart.map((c) => ({ product_id: c.product.id, quantity: c.quantity })),
           coupon_code: appliedCode,
         }),
       });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         error?: string;
         code?: string;
         result?: { order_number?: string };
       };
       if (res.status === 428 && data.code === 'BIOMETRIC_STEP_UP_REQUIRED' && !retryAfterStepUp) {
-        const stepUp = await verifyBiometricStepUp('wallet');
+        const stepUp = await verifyBiometricStepUp('wallet', accessToken);
         if (!stepUp.ok) {
           setCheckoutError(stepUp.error || 'مطلوب تأكيد الهوية بالبصمة لإتمام الشراء.');
           return;
@@ -227,7 +234,7 @@ export function CartTab() {
       </div>
 
       {/* Coupon */}
-      <div className="z-glass-card rounded-[22px] p-3.5">
+      <div className="z-glass-card rounded-[22px] p-3.5 space-y-2">
         <div className="flex items-center gap-2">
           <Tag className="h-4 w-4 text-[#702BE8] shrink-0" />
           <input
@@ -246,6 +253,23 @@ export function CartTab() {
             {couponLoading ? '...' : 'تطبيق'}
           </button>
         </div>
+        {appliedCode && (
+          <div className="flex items-center justify-between rounded-xl bg-[#E5F8F1] px-3 py-1.5 text-[11px] font-bold text-[#0E7A58]">
+            <span>تم تطبيق الكوبون: {appliedCode}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setAppliedCode(null);
+                setCouponDiscount(0);
+                setCouponCode('');
+              }}
+              aria-label="إزالة الكوبون"
+              className="rounded-full p-0.5 hover:bg-[#0E7A58]/10"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Summary & Wallet Checkout */}

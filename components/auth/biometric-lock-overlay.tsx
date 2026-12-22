@@ -6,7 +6,7 @@ import { useStore } from '@/context/store-context';
 import { verifyBiometricStepUp } from '@/lib/biometrics-client';
 
 export function BiometricLockOverlay() {
-  const { user, signOut, showToast } = useStore();
+  const { user, accessToken, signOut, showToast } = useStore();
   const [lockEnabled, setLockEnabled] = useState(false);
   const [locked, setLocked] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -18,20 +18,29 @@ export function BiometricLockOverlay() {
       setLocked(false);
       return;
     }
+    const headers: Record<string, string> = { 'X-Requested-With': 'ZarnixStore' };
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
     try {
-      const res = await fetch('/api/notifications/preferences', {
-        credentials: 'include',
-        headers: { 'X-Requested-With': 'ZarnixStore' },
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        preferences?: { biometric_lock_enabled?: boolean };
-      };
-      setLockEnabled(Boolean(data.preferences?.biometric_lock_enabled));
+      const [prefRes, devRes] = await Promise.all([
+        fetch('/api/notifications/preferences', { credentials: 'include', headers }),
+        fetch('/api/auth/passkey/devices', { credentials: 'include', headers }),
+      ]);
+      if (!prefRes.ok || !devRes.ok) return;
+      const [prefData, devData] = (await Promise.all([
+        prefRes.json(),
+        devRes.json(),
+      ])) as [
+        { preferences?: { biometric_lock_enabled?: boolean } },
+        { devices?: Array<{ id: string }> },
+      ];
+      const hasPasskeys = (devData.devices?.length ?? 0) > 0;
+      const enabled = Boolean(prefData.preferences?.biometric_lock_enabled) && hasPasskeys;
+      setLockEnabled(enabled);
+      if (!enabled) setLocked(false);
     } catch {
       // silent fallback
     }
-  }, [user]);
+  }, [user, accessToken]);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -64,10 +73,14 @@ export function BiometricLockOverlay() {
     setError(null);
     setVerifying(true);
     try {
-      const res = await verifyBiometricStepUp('security');
+      const res = await verifyBiometricStepUp('security', accessToken);
       if (res.ok) {
         setLocked(false);
         showToast('تم فتح التطبيق بالبصمة بنجاح', 'success');
+      } else if (res.code === 'NO_PASSKEYS') {
+        setLockEnabled(false);
+        setLocked(false);
+        showToast('لا توجد بصمة مسجلة حالياً؛ تم فتح التطبيق تلقائياً.', 'info');
       } else {
         setError(res.error || 'تعذر التحقق بالبصمة.');
       }
