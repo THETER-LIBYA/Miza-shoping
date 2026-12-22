@@ -7,11 +7,15 @@ import {
   Ban,
   Check,
   CheckCircle2,
+  ClipboardCheck,
+  Clock,
   Copy,
   CreditCard,
   Download,
   Eye,
+  Globe,
   Loader2,
+  Mail,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -19,7 +23,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import type { AppRole, OrderStatus } from '@/types/zarnix';
+import type { AppRole, OrderItemOnboardingSubmission, OrderStatus } from '@/types/zarnix';
 import { formatArabicDate, formatLYD, getDeliveryTypeMeta, getOrderStatusLabel } from '@/lib/format';
 import { getMyPayMethodLabel } from '@/lib/mypay-methods';
 import { verifyBiometricStepUp } from '@/lib/biometrics-client';
@@ -46,6 +50,9 @@ interface AdminOrderItem {
   hosting_started_at?: string | null;
   hosting_expires_at?: string | null;
   admin_access_notes?: string | null;
+  delivery_duration_ar?: string | null;
+  require_buyer_submission?: boolean;
+  onboarding_submission?: OrderItemOnboardingSubmission | null;
 }
 
 interface AdminOrder {
@@ -85,6 +92,18 @@ export function AdminOrdersView({
   const [accessNotes, setAccessNotes] = useState('');
   const [internalNotes, setInternalNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  const copySubmissionValue = async (field: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      onNotify('تم النسخ بنجاح', 'info');
+      window.setTimeout(() => setCopiedField((prev) => (prev === field ? null : prev)), 1800);
+    } catch {
+      onNotify('تعذر النسخ التلقائي', 'error');
+    }
+  };
 
   const loadOrders = useCallback(async () => {
     if (!isStaffReady) return;
@@ -289,12 +308,47 @@ export function AdminOrdersView({
                       key={item.id}
                       className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-xs"
                     >
-                      <div className="min-w-0">
-                        <p className="font-extrabold text-[#17183F]">{item.title_snapshot}</p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-extrabold text-[#17183F]">{item.title_snapshot}</p>
+                          {item.onboarding_submission ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                              <CheckCircle2 className="h-3 w-3" />
+                              <span>وصلت بيانات العميل</span>
+                            </span>
+                          ) : item.require_buyer_submission ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
+                              <ClipboardCheck className="h-3 w-3" />
+                              <span>بانتظار بيانات العميل</span>
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="text-[11px] text-slate-500">
                           {getDeliveryTypeMeta(item.delivery_type).short_ar} · {getOrderStatusLabel(item.delivery_status).label_ar}
+                          {item.delivery_duration_ar ? (
+                            <span className="inline-flex items-center gap-0.5 mr-1.5 font-bold text-[#5B21B6]">
+                              <Clock className="h-3 w-3" />
+                              {item.delivery_duration_ar}
+                            </span>
+                          ) : null}
                           {item.hosting_expires_at ? ` · ينتهي ${formatArabicDate(item.hosting_expires_at)}` : ''}
                         </p>
+                        {item.onboarding_submission && (item.onboarding_submission.dedicated_email || item.onboarding_submission.desired_domain) && (
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[10.5px] font-bold text-emerald-800">
+                            {item.onboarding_submission.dedicated_email && (
+                              <span dir="ltr" className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5">
+                                <Mail className="h-3 w-3" />
+                                {item.onboarding_submission.dedicated_email}
+                              </span>
+                            )}
+                            {item.onboarding_submission.desired_domain && (
+                              <span dir="ltr" className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5">
+                                <Globe className="h-3 w-3" />
+                                {item.onboarding_submission.desired_domain}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                       <button
                         type="button"
@@ -340,6 +394,91 @@ export function AdminOrdersView({
         }
       >
         <div className="space-y-3 text-xs">
+          {editing?.item.onboarding_submission ? (
+            <div className="rounded-2xl border border-emerald-300 bg-emerald-50/90 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="inline-flex items-center gap-1.5 text-xs font-black text-emerald-900">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+                  <span>بيانات التجهيز المُرسلة من العميل</span>
+                </p>
+                <span className="text-[10px] font-bold text-emerald-800">
+                  {formatArabicDate(editing.item.onboarding_submission.submitted_at)}
+                  {editing.item.onboarding_submission.ticket_number
+                    ? ` · تذكرة #${editing.item.onboarding_submission.ticket_number}`
+                    : ''}
+                </span>
+              </div>
+
+              {editing.item.onboarding_submission.dedicated_email && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-white px-3 py-2">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold text-slate-500">البريد المخصص (Gmail)</p>
+                    <p dir="ltr" className="font-extrabold text-[#17183F] break-all">
+                      {editing.item.onboarding_submission.dedicated_email}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copySubmissionValue(
+                        'email',
+                        editing.item.onboarding_submission!.dedicated_email!
+                      )
+                    }
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1.5 text-[10.5px] font-bold text-emerald-900 hover:bg-emerald-200"
+                  >
+                    {copiedField === 'email' ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    <span>نسخ</span>
+                  </button>
+                </div>
+              )}
+
+              {editing.item.onboarding_submission.desired_domain && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-white px-3 py-2">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold text-slate-500">اسم الدومين / المشروع</p>
+                    <p dir="ltr" className="font-extrabold text-[#17183F] break-all">
+                      {editing.item.onboarding_submission.desired_domain}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copySubmissionValue(
+                        'domain',
+                        editing.item.onboarding_submission!.desired_domain!
+                      )
+                    }
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1.5 text-[10.5px] font-bold text-emerald-900 hover:bg-emerald-200"
+                  >
+                    {copiedField === 'domain' ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    <span>نسخ</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="rounded-xl border border-emerald-200 bg-white px-3 py-2">
+                <p className="text-[10px] font-bold text-slate-500 mb-0.5">التفاصيل والملاحظات الكاملة</p>
+                <p className="whitespace-pre-line text-xs leading-relaxed text-[#17183F]">
+                  {editing.item.onboarding_submission.notes_ar}
+                </p>
+              </div>
+            </div>
+          ) : editing?.item.require_buyer_submission ? (
+            <div className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-bold text-amber-900">
+              <ClipboardCheck className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
+              <span>لم يُرسل العميل بيانات التجهيز بعد (Gmail / الدومين / الملاحظات).</span>
+            </div>
+          ) : null}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="block font-bold text-slate-600">
               حالة الطلب العام

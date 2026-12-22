@@ -2,8 +2,10 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Star, ShoppingCart } from 'lucide-react';
+import { Star, ShoppingCart, Clock } from 'lucide-react';
 import type { Product } from '@/types/zarnix';
+import { useStore } from '@/context/store-context';
+import { resolveEffectiveDeliveryDuration } from '@/lib/delivery-onboarding';
 import { calcDiscountPercent, formatLYD, getDeliveryTypeMeta } from '@/lib/format';
 
 const BADGE_TONES: Record<string, string> = {
@@ -15,9 +17,11 @@ const BADGE_TONES: Record<string, string> = {
 };
 
 export function ProductCard({ product }: { product: Product }) {
+  const { deliveryMeta: deliveryMetaMap } = useStore();
   const discount = calcDiscountPercent(product.price_lyd, product.original_price_lyd);
   const badgeClass = BADGE_TONES[product.badge_tone ?? 'purple'] ?? BADGE_TONES.purple;
   const deliveryMeta = getDeliveryTypeMeta(product.delivery_type);
+  const deliveryDuration = resolveEffectiveDeliveryDuration(product, deliveryMetaMap);
 
   return (
     <article className="z-product-card group relative flex h-full flex-col overflow-hidden rounded-[22px] transition-transform duration-200 hover:-translate-y-0.5">
@@ -50,6 +54,10 @@ export function ProductCard({ product }: { product: Product }) {
           <span className="absolute top-2 right-2 rounded-full bg-[#FFBD35] px-2.5 py-0.5 text-[10px] font-bold text-[#17183F] shadow-md">
             خصم {discount}%
           </span>
+        ) : product.is_best_seller ? (
+          <span className="absolute top-2 right-2 rounded-full bg-gradient-to-l from-[#702BE8] to-[#984DFF] px-2.5 py-0.5 text-[10px] font-bold text-white shadow-md">
+            الأكثر مبيعاً
+          </span>
         ) : null}
       </Link>
 
@@ -59,17 +67,17 @@ export function ProductCard({ product }: { product: Product }) {
           <span className="font-semibold text-[#656583] truncate">
             {deliveryMeta.short_ar}
           </span>
-          {product.reviews_count > 0 ? (
+          {product.reviews_count > 0 && (
             <span className="inline-flex items-center gap-0.5 font-bold text-[#17183F] tabular-nums shrink-0">
               <Star className="h-3 w-3 fill-[#FFBD35] text-[#FFBD35]" />
               {product.rating_avg.toFixed(1)}
               <span className="text-[#8A8AA6] font-normal">({product.reviews_count})</span>
             </span>
-          ) : (
-            <span className="font-semibold text-[#702BE8]/85 shrink-0">
-              {product.instant_delivery ? 'تسليم فوري' : 'تجهيز وإشراف'}
-            </span>
           )}
+        </div>
+        <div className="mb-1 inline-flex items-center gap-1 text-[10px] font-bold text-[#5B24DC]/90">
+          <Clock className="h-3 w-3 shrink-0" />
+          <span className="truncate">{deliveryDuration}</span>
         </div>
 
         <Link href={`/products/${product.slug}`} className="block">

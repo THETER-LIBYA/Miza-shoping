@@ -115,6 +115,9 @@ export interface AdminProductRow {
   hosting_duration_months?: number | null;
   domain_included: boolean;
   renewal_included: boolean;
+  delivery_duration_ar?: string | null;
+  post_purchase_instructions_ar?: string | null;
+  require_buyer_submission?: boolean;
   license_summary_ar?: string | null;
   transfer_checklist_ar?: string[];
   rating_avg?: number;

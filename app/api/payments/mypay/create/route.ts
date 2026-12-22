@@ -9,6 +9,7 @@ import {
   normalizeMyPayGatewayAlias,
 } from '@/lib/mypay';
 import { checkRateLimit, logSecurityEvent, requireAuthenticatedUser } from '@/lib/security/guards';
+import { HARD_MAX_TOPUP_LYD, HARD_MIN_TOPUP_LYD, sanitizeTopupLimits } from '@/lib/public-settings';
 
 const schema = z.object({
   amount_lyd: z.number().min(10).max(5000),
@@ -59,7 +60,32 @@ export async function POST(req: NextRequest) {
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: 'المبلغ يجب أن يكون بين 10 و5000 د.ل مع اختيار وسيلة دفع صحيحة.' },
+      {
+        error: `المبلغ يجب أن يكون بين ${HARD_MIN_TOPUP_LYD} و${HARD_MAX_TOPUP_LYD} د.ل مع اختيار وسيلة دفع صحيحة.`,
+      },
+      { status: 400 }
+    );
+  }
+
+  // Enforce admin-configured top-up limits stored in app_settings (bounded within hard safety limits)
+  const { data: settingRow } = await supabaseAdmin
+    .from('app_settings')
+    .select('value')
+    .eq('key', 'payments_public')
+    .maybeSingle();
+  const pp =
+    settingRow?.value && typeof settingRow.value === 'object' && !Array.isArray(settingRow.value)
+      ? (settingRow.value as Record<string, unknown>)
+      : {};
+  const { min: configuredMin, max: configuredMax } = sanitizeTopupLimits(
+    pp.topup_min_lyd,
+    pp.topup_max_lyd
+  );
+  if (parsed.data.amount_lyd < configuredMin || parsed.data.amount_lyd > configuredMax) {
+    return NextResponse.json(
+      {
+        error: `مبلغ الشحن المسموح به حالياً يجب أن يكون بين ${configuredMin} و${configuredMax} د.ل.`,
+      },
       { status: 400 }
     );
   }

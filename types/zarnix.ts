@@ -85,6 +85,9 @@ export interface Product {
   renewal_included: boolean;
   license_summary_ar?: string | null;
   transfer_checklist_ar: string[];
+  delivery_duration_ar?: string | null;
+  post_purchase_instructions_ar?: string | null;
+  require_buyer_submission?: boolean;
   rating_avg: number;
   reviews_count: number;
   sales_count: number;
@@ -148,6 +151,15 @@ export interface WalletLedgerEntry {
   created_at: string;
 }
 
+export interface OrderItemOnboardingSubmission {
+  dedicated_email?: string;
+  desired_domain?: string;
+  notes_ar: string;
+  submitted_at: string;
+  ticket_id?: string | null;
+  ticket_number?: string | null;
+}
+
 export interface OrderItem {
   id: string;
   product_id: string;
@@ -161,6 +173,10 @@ export interface OrderItem {
   hosting_expires_at?: string | null;
   admin_access_notes?: string | null;
   storage_file_path?: string | null;
+  delivery_duration_ar?: string | null;
+  post_purchase_instructions_ar?: string | null;
+  require_buyer_submission?: boolean;
+  onboarding_submission?: OrderItemOnboardingSubmission | null;
 }
 
 export interface Order {

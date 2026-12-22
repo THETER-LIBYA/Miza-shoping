@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { AppRole, IntegrationStatus } from '@/types/zarnix';
 import { formatArabicDate } from '@/lib/format';
+import { DEFAULT_PUBLIC_SETTINGS } from '@/lib/public-settings';
 import {
   adminHeaders,
   AUDIT_ACTION_AR,
@@ -468,21 +469,24 @@ export function AdminSettingsView({
   isStaffReady,
   status,
   onNotify,
+  onSettingsChanged,
 }: {
   accessToken: string | null;
   isStaffReady: boolean;
   status: IntegrationStatus;
   onNotify: NotifyFn;
+  onSettingsChanged?: () => void;
 }) {
-  const [storeName, setStoreName] = useState('MIZA - ميزا شوب');
-  const [tagline, setTagline] = useState('كل ما تحتاجه في عالم التطبيقات والويب');
-  const [supportEmail, setSupportEmail] = useState('info@ZARKON.ly');
-  const [supportPhone, setSupportPhone] = useState('+218913004448');
-  const [topupMin, setTopupMin] = useState('10');
-  const [topupMax, setTopupMax] = useState('5000');
-  const [mypayNotice, setMypayNotice] = useState('تتم عمليات شحن المحفظة تلقائياً بعد تأكيد بوابة MyPay.');
-  const [privacyPolicy, setPrivacyPolicy] = useState('');
-  const [termsPolicy, setTermsPolicy] = useState('');
+  const [storeName, setStoreName] = useState(DEFAULT_PUBLIC_SETTINGS.store.name);
+  const [tagline, setTagline] = useState(DEFAULT_PUBLIC_SETTINGS.store.tagline_ar);
+  const [supportEmail, setSupportEmail] = useState(DEFAULT_PUBLIC_SETTINGS.store.support_email);
+  const [supportPhone, setSupportPhone] = useState(DEFAULT_PUBLIC_SETTINGS.store.support_phone);
+  const [topupMin, setTopupMin] = useState(String(DEFAULT_PUBLIC_SETTINGS.payments.topup_min_lyd));
+  const [topupMax, setTopupMax] = useState(String(DEFAULT_PUBLIC_SETTINGS.payments.topup_max_lyd));
+  const [mypayNotice, setMypayNotice] = useState(DEFAULT_PUBLIC_SETTINGS.payments.mypay_notice_ar);
+  const [privacyPolicy, setPrivacyPolicy] = useState(DEFAULT_PUBLIC_SETTINGS.policies.privacy_ar);
+  const [termsPolicy, setTermsPolicy] = useState(DEFAULT_PUBLIC_SETTINGS.policies.terms_ar);
+  const [deliveryNotice, setDeliveryNotice] = useState(DEFAULT_PUBLIC_SETTINGS.policies.delivery_notice);
   const [loading, setLoading] = useState(false);
   const [savingKey, setSavingKey] = useState<string | null>(null);
 
@@ -521,9 +525,15 @@ export function AdminSettingsView({
         if (typeof pp?.mypay_notice_ar === 'string') setMypayNotice(pp.mypay_notice_ar);
       }
       if (pol) {
-        if (typeof pol.privacy_ar === 'string') setPrivacyPolicy(pol.privacy_ar);
-        if (typeof pol.terms_ar === 'string') setTermsPolicy(pol.terms_ar);
-        else if (typeof pol.delivery_notice === 'string') setTermsPolicy(pol.delivery_notice);
+        if (typeof pol.privacy_ar === 'string' && pol.privacy_ar.trim()) {
+          setPrivacyPolicy(pol.privacy_ar);
+        }
+        if (typeof pol.terms_ar === 'string' && pol.terms_ar.trim()) {
+          setTermsPolicy(pol.terms_ar);
+        }
+        if (typeof pol.delivery_notice === 'string' && pol.delivery_notice.trim()) {
+          setDeliveryNotice(pol.delivery_notice);
+        }
       }
     } finally {
       setLoading(false);
@@ -561,7 +571,8 @@ export function AdminSettingsView({
         onNotify(data.error || 'تعذر حفظ الإعدادات', 'error');
         return;
       }
-      onNotify('تم حفظ الإعدادات وتوثيقها في سجل التدقيق', 'success');
+      onNotify('تم حفظ الإعدادات وتحديث المتجر مباشرة', 'success');
+      onSettingsChanged?.();
     } finally {
       setSavingKey(null);
     }
@@ -631,13 +642,11 @@ export function AdminSettingsView({
           disabled={savingKey === 'store_public'}
           onClick={() =>
             void saveKey('store_public', {
-              name: storeName,
-              tagline,
-              tagline_ar: tagline,
-              support_email: supportEmail,
-              support_phone: supportPhone,
-              min_deposit_lyd: Number(topupMin),
-              max_deposit_lyd: Number(topupMax),
+              name: storeName.trim(),
+              tagline: tagline.trim(),
+              tagline_ar: tagline.trim(),
+              support_email: supportEmail.trim(),
+              support_phone: supportPhone.trim(),
             })
           }
           className="inline-flex items-center gap-1.5 rounded-xl bg-[#702BE8] px-5 py-2 font-extrabold text-white"
@@ -683,13 +692,23 @@ export function AdminSettingsView({
           <textarea rows={3} value={privacyPolicy} onChange={(e) => setPrivacyPolicy(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2" />
         </label>
         <label className="block font-bold text-slate-600">
-          الشروط وضوابط التسليم والملكية
+          الشروط والأحكام
           <textarea rows={3} value={termsPolicy} onChange={(e) => setTermsPolicy(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2" />
+        </label>
+        <label className="block font-bold text-slate-600">
+          ضوابط التسليم والملكية
+          <textarea rows={3} value={deliveryNotice} onChange={(e) => setDeliveryNotice(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2" />
         </label>
         <button
           type="button"
           disabled={savingKey === 'policies_public'}
-          onClick={() => void saveKey('policies_public', { privacy_ar: privacyPolicy, terms_ar: termsPolicy, delivery_notice: termsPolicy })}
+          onClick={() =>
+            void saveKey('policies_public', {
+              privacy_ar: privacyPolicy.trim(),
+              terms_ar: termsPolicy.trim(),
+              delivery_notice: deliveryNotice.trim(),
+            })
+          }
           className="inline-flex items-center gap-1.5 rounded-xl bg-[#702BE8] px-5 py-2 font-extrabold text-white"
         >
           {savingKey === 'policies_public' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}

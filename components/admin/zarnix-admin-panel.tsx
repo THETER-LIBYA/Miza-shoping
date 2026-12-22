@@ -102,6 +102,7 @@ export function ZarnixAdminPanel() {
     signOut,
     showToast,
     refreshCatalog,
+    refreshSettings,
   } = useStore();
 
   const [activeNav, setActiveNav] = useState<AdminTab>('dashboard');
@@ -621,6 +622,7 @@ export function ZarnixAdminPanel() {
               isStaffReady={isStaffReady}
               status={status}
               onNotify={handleNotify}
+              onSettingsChanged={() => void refreshSettings()}
             />
           )}
         </main>

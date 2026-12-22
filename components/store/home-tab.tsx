@@ -2,20 +2,37 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ArrowLeft, Building2, ChevronRight, ShoppingBag } from 'lucide-react';
 import { useStore } from '@/context/store-context';
 import { ZARKON_COMPANY } from '@/lib/company';
+import { isSafeHttpUrl } from '@/lib/format';
+import type { AccountSection, AppTab } from '@/types/zarnix';
 import { ProductCard } from './product-card';
 import { ClayIconBox } from '@/components/ui/clay-icon';
 import { PWAInstallButton } from '@/components/pwa/pwa-install-button';
 
+const BANNER_TABS = new Set<AppTab>(['home', 'categories', 'cart', 'favorites', 'account']);
+const BANNER_SECTIONS = new Set<AccountSection>([
+  'overview',
+  'orders',
+  'wallet',
+  'notifications',
+  'security',
+  'support',
+  'profile',
+  'policies',
+]);
+
 export function HomeTab() {
+  const router = useRouter();
   const {
     banners,
     categories,
     products,
     catalogLoading,
     setActiveTab,
+    setAccountSection,
     setSelectedCategoryId,
     setSelectedDeliveryFilter,
     status,
@@ -33,8 +50,11 @@ export function HomeTab() {
   const [slideIdx, setSlideIdx] = useState(0);
   const activeSlide = heroSlides[slideIdx % Math.max(1, heroSlides.length)];
 
-  const handleBannerAction = (href?: string) => {
+  const handleBannerAction = (rawHref?: string) => {
+    const href = rawHref?.trim();
     if (!href) {
+      setSelectedCategoryId(null);
+      setSelectedDeliveryFilter(null);
       setActiveTab('categories');
       return;
     }
@@ -44,15 +64,55 @@ export function HomeTab() {
       setActiveTab('categories');
       return;
     }
+    if (href === 'categories') {
+      setSelectedCategoryId(null);
+      setSelectedDeliveryFilter(null);
+      setActiveTab('categories');
+      return;
+    }
+    if (href.startsWith('/?')) {
+      const params = new URLSearchParams(href.slice(2));
+      const tab = params.get('tab') as AppTab | null;
+      const section = params.get('section') as AccountSection | null;
+      const category = params.get('category');
+      const delivery = params.get('delivery');
+      if (category) setSelectedCategoryId(category);
+      else if (tab === 'categories') setSelectedCategoryId(null);
+      if (delivery) setSelectedDeliveryFilter(delivery);
+      else if (tab === 'categories') setSelectedDeliveryFilter(null);
+      if (section && BANNER_SECTIONS.has(section)) setAccountSection(section);
+      if (tab && BANNER_TABS.has(tab)) {
+        setActiveTab(tab);
+        return;
+      }
+      if (section && BANNER_SECTIONS.has(section)) {
+        setActiveTab('account');
+        return;
+      }
+    }
+    if (href.startsWith('/') && !href.startsWith('//')) {
+      router.push(href);
+      return;
+    }
+    if (isSafeHttpUrl(href)) {
+      window.location.assign(href);
+      return;
+    }
     setSelectedCategoryId(null);
     setSelectedDeliveryFilter(null);
     setActiveTab('categories');
   };
 
-  const featuredProducts = useMemo(
-    () => products.filter((p) => p.is_published).slice(0, 6),
-    [products]
-  );
+  const featuredProducts = useMemo(() => {
+    const published = products.filter((p) => p.is_published);
+    const ranked = [...published].sort((a, b) => {
+      const featDiff = Number(Boolean(b.is_featured)) - Number(Boolean(a.is_featured));
+      if (featDiff !== 0) return featDiff;
+      const bestDiff = Number(Boolean(b.is_best_seller)) - Number(Boolean(a.is_best_seller));
+      return bestDiff;
+    });
+    return ranked.slice(0, 6);
+  }, [products]);
 
   return (
     <div className="space-y-4 pb-6">

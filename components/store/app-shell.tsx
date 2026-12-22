@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Bell, Search } from 'lucide-react';
 import { useStore } from '@/context/store-context';
 import { ZARKON_COMPANY } from '@/lib/company';
+import { buildSafeMailHref, buildSafeTelHref } from '@/lib/public-settings';
 import type { AccountSection, AppTab } from '@/types/zarnix';
 import { ZarnixLogo } from '@/components/brand/zarnix-logo';
 import { HomeTab } from './home-tab';
@@ -37,6 +38,7 @@ export function StoreAppShell() {
     setAccountSection,
     setSearchOpen,
     unreadNotifications,
+    storeSettings,
   } = useStore();
 
   useEffect(() => {
@@ -119,12 +121,20 @@ export function StoreAppShell() {
               عن الشركة وخدماتنا
             </Link>
             <span aria-hidden="true">·</span>
-            <a href={ZARKON_COMPANY.phoneHref} dir="ltr" className="hover:text-[#17183F] tabular-nums">
-              {ZARKON_COMPANY.phoneDisplay}
+            <a
+              href={buildSafeTelHref(storeSettings.store.support_phone)}
+              dir="ltr"
+              className="hover:text-[#17183F] tabular-nums"
+            >
+              {storeSettings.store.support_phone}
             </a>
             <span aria-hidden="true">·</span>
-            <a href={ZARKON_COMPANY.emailHref} dir="ltr" className="hover:text-[#17183F]">
-              {ZARKON_COMPANY.email}
+            <a
+              href={buildSafeMailHref(storeSettings.store.support_email)}
+              dir="ltr"
+              className="hover:text-[#17183F]"
+            >
+              {storeSettings.store.support_email}
             </a>
           </div>
         </div>

@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Image from 'next/image';
+import { useStore } from '@/context/store-context';
 
 export function ZarnixLogo({
   showTagline = true,
@@ -13,6 +14,12 @@ export function ZarnixLogo({
   size?: 'sm' | 'md' | 'lg';
 }) {
   const [imgError, setImgError] = useState(false);
+  const { storeSettings } = useStore();
+
+  const rawName = storeSettings.store.name.trim();
+  const dashSplit = rawName.split(/\s+[-–—]\s+/);
+  const hasTwoParts = dashSplit.length === 2 && dashSplit[0] && dashSplit[1];
+  const tagline = storeSettings.store.tagline_ar.trim();
 
   const boxSize =
     size === 'sm'
@@ -37,7 +44,7 @@ export function ZarnixLogo({
         {!imgError ? (
           <Image
             src="/images/miza-logo-mark.jpg"
-            alt="شعار MIZA - ميزا شوب"
+            alt={`شعار ${rawName}`}
             fill
             priority={size !== 'sm'}
             sizes="64px"
@@ -56,18 +63,24 @@ export function ZarnixLogo({
         <span
           className={`flex items-center gap-1 font-black tracking-tight whitespace-nowrap ${brandText}`}
         >
-          <span className="text-[#17183F]">MIZA</span>
-          <span className="text-[#702BE8]/45 text-[0.82em]">·</span>
-          <span className="text-[#702BE8]">ميزا شوب</span>
+          {hasTwoParts ? (
+            <>
+              <span className="text-[#17183F]">{dashSplit[0]}</span>
+              <span className="text-[#702BE8]/45 text-[0.82em]">·</span>
+              <span className="text-[#702BE8]">{dashSplit[1]}</span>
+            </>
+          ) : (
+            <span className="text-[#17183F] truncate">{rawName}</span>
+          )}
         </span>
-        {showTagline && (
+        {showTagline && tagline && (
           <span
             dir="rtl"
             className={`${
               hideTaglineOnMobile ? 'hidden sm:block' : 'block'
             } text-[10px] font-semibold text-[#656583] whitespace-nowrap mt-0.5 truncate`}
           >
-            إحدى منصات شركة زاركون لتقنية المعلومات
+            {tagline}
           </span>
         )}
       </span>

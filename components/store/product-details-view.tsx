@@ -9,6 +9,8 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
+  Clock,
   ExternalLink,
   Gift,
   Heart,
@@ -29,6 +31,10 @@ import { ZarnixLogo } from '@/components/brand/zarnix-logo';
 import { ClayIconBox, DynamicIcon } from '@/components/ui/clay-icon';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import {
+  resolveEffectiveDeliveryDuration,
+  resolveRequiresBuyerSubmission,
+} from '@/lib/delivery-onboarding';
+import {
   calcDiscountPercent,
   formatArabicDate,
   formatLYD,
@@ -42,6 +48,7 @@ export function ProductDetailsView({ product }: { product: Product }) {
     user,
     orders,
     status,
+    deliveryMeta: deliveryMetaMap,
     addToCart,
     toggleFavorite,
     isFavorite,
@@ -165,6 +172,8 @@ export function ProductDetailsView({ product }: { product: Product }) {
   const fav = isFavorite(product.id);
   const discount = calcDiscountPercent(product.price_lyd, product.original_price_lyd);
   const deliveryMeta = getDeliveryTypeMeta(product.delivery_type);
+  const deliveryDuration = resolveEffectiveDeliveryDuration(product, deliveryMetaMap);
+  const requiresOnboarding = resolveRequiresBuyerSubmission(product, deliveryMetaMap);
   const mediaList =
     product.media.length > 0
       ? product.media
@@ -296,6 +305,10 @@ export function ProductDetailsView({ product }: { product: Product }) {
                 </span>
               )}
             </div>
+            <div className="mt-2 inline-flex w-fit items-center gap-1.5 rounded-full bg-white/90 px-3 py-1 text-[11px] font-extrabold text-[#4F20C7] border border-[#702BE8]/15 shadow-sm">
+              <Clock className="h-3.5 w-3.5 shrink-0 text-[#702BE8]" />
+              <span>مدة التسليم المتوقعة: {deliveryDuration}</span>
+            </div>
           </div>
         </section>
 
@@ -390,6 +403,10 @@ export function ProductDetailsView({ product }: { product: Product }) {
               </p>
 
               <div className="mt-2.5 flex flex-wrap gap-2 text-[11px] font-bold">
+                <span className="inline-flex items-center gap-1 rounded-xl bg-[#EFEAFE] px-2.5 py-1 text-[#4F20C7] border border-[#702BE8]/15">
+                  <Clock className="h-3.5 w-3.5 shrink-0" />
+                  <span>مدة التسليم المتوقعة: {deliveryDuration}</span>
+                </span>
                 {product.hosting_duration_months && (
                   <span className="rounded-xl bg-[#DCEBFF] px-2.5 py-1 text-[#1D5BB8]">
                     الاستضافة: {product.hosting_duration_months} شهراً
@@ -411,6 +428,16 @@ export function ProductDetailsView({ product }: { product: Product }) {
                   </span>
                 )}
               </div>
+
+              {requiresOnboarding && (
+                <div className="mt-2.5 flex items-start gap-2 rounded-2xl border border-[#702BE8]/20 bg-[#F7F3FF] px-3 py-2.5 text-[11px] leading-relaxed text-[#4F20C7]">
+                  <ClipboardCheck className="h-4 w-4 shrink-0 mt-0.5 text-[#702BE8]" />
+                  <p>
+                    <strong className="font-extrabold">خطوة بسيطة بعد الدفع:</strong>{' '}
+                    ستظهر لك تعليمات التجهيز الخاصة (مثل إنشاء بريد Gmail جديد وتحديد الدومين) لإرسالها للفريق مباشرة من قسم <strong>مشترياتي وطلباتي</strong>.
+                  </p>
+                </div>
+              )}
 
               {product.live_demo_url && isSafeHttpUrl(product.live_demo_url) && (
                 <a

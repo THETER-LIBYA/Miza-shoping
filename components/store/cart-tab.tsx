@@ -2,8 +2,12 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Loader2, Minus, Plus, ShoppingCart, Tag, Trash2, Wallet, X } from 'lucide-react';
+import { Clock, Loader2, Minus, Plus, ShoppingCart, Tag, Trash2, Wallet, X } from 'lucide-react';
 import { useStore } from '@/context/store-context';
+import {
+  resolveEffectiveDeliveryDuration,
+  resolveRequiresBuyerSubmission,
+} from '@/lib/delivery-onboarding';
 import { formatLYD, getDeliveryTypeMeta } from '@/lib/format';
 import { verifyBiometricStepUp } from '@/lib/biometrics-client';
 
@@ -21,6 +25,7 @@ export function CartTab() {
     setActiveTab,
     setAccountSection,
     refreshUserData,
+    deliveryMeta,
     showToast,
   } = useStore();
 
@@ -109,12 +114,17 @@ export function CartTab() {
         }
         return;
       }
+      const needsOnboarding = cart.some((item) =>
+        resolveRequiresBuyerSubmission(item.product, deliveryMeta)
+      );
       clearCart();
       setAppliedCode(null);
       setCouponDiscount(0);
       await refreshUserData();
       showToast(
-        `تم إنشاء الطلب ${data.result?.order_number ?? ''} بنجاح`,
+        needsOnboarding
+          ? `تم الطلب ${data.result?.order_number ?? ''} بنجاح — أكمل تعليمات التجهيز بالأسفل للبدء.`
+          : `تم إنشاء الطلب ${data.result?.order_number ?? ''} بنجاح`,
         'success'
       );
       setAccountSection('orders');
@@ -191,6 +201,10 @@ export function CartTab() {
               <p className="text-[11px] text-[#656583] mt-0.5">
                 {getDeliveryTypeMeta(product.delivery_type).short_ar}
                 {product.is_unique_asset ? ' · نسخة واحدة فقط' : ''}
+              </p>
+              <p className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-bold text-[#5B24DC]">
+                <Clock className="h-3 w-3 shrink-0" />
+                <span>مدة التسليم: {resolveEffectiveDeliveryDuration(product, deliveryMeta)}</span>
               </p>
               <div className="mt-2 flex items-center justify-between gap-2">
                 <span className="text-sm font-black text-[#5B24DC] tabular-nums">

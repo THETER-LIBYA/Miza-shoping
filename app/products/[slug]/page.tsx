@@ -14,6 +14,12 @@ import {
 } from '@/lib/seo';
 import type { Product } from '@/types/zarnix';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+const bySortOrder = <T extends { sort_order?: number | null }>(rows?: T[] | null): T[] =>
+  [...(rows ?? [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+
 const getProductBySlug = cache(async (slug: string): Promise<Product | undefined> => {
   const supabase = getSupabasePublicServerClient();
   if (supabase) {
@@ -27,11 +33,13 @@ const getProductBySlug = cache(async (slug: string): Promise<Product | undefined
 
     if (data) {
       const raw = data as Record<string, unknown>;
-      const dels = (raw.product_deliverables as Product['deliverables']) ?? [];
+      const dels = bySortOrder(
+        raw.product_deliverables as Array<Product['deliverables'][number] & { sort_order?: number }>
+      );
       return {
         ...data,
-        media: (raw.product_media as Product['media']) ?? [],
-        specs: (raw.product_specs as Product['specs']) ?? [],
+        media: bySortOrder(raw.product_media as Array<Product['media'][number] & { sort_order?: number }>),
+        specs: bySortOrder(raw.product_specs as Array<Product['specs'][number] & { sort_order?: number }>),
         deliverables: dels.filter((d) => d.kind === 'deliverable'),
         features: dels.filter((d) => d.kind === 'feature'),
         highlights: dels

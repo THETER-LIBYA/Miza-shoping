@@ -3,7 +3,8 @@ import { INITIAL_PRODUCTS } from '@/lib/catalog-data';
 import { getSiteUrl, toAbsoluteUrl } from '@/lib/seo';
 import { getSupabasePublicServerClient } from '@/lib/supabase/admin';
 
-export const revalidate = 3600;
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 interface SitemapProductRow {
   slug: string;

@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireStaff, writeAuditLog } from '@/lib/admin-auth';
+import {
+  isOnboardingRequiredByDefault,
+  loadProductDeliveryConfigMap,
+  saveProductDeliveryConfigEntry,
+} from '@/lib/delivery-onboarding';
 import { isSafeRelativeOrHttpUrl } from '@/lib/security/guards';
 
 const safeUrlString = z
@@ -57,6 +62,9 @@ const productSchema = z.object({
   is_archived: z.boolean().default(false),
   private_storage_path: z.string().max(500).nullable().optional(),
   install_guide_path: z.string().max(500).nullable().optional(),
+  delivery_duration_ar: z.string().max(120).nullable().optional(),
+  post_purchase_instructions_ar: z.string().max(2500).nullable().optional(),
+  require_buyer_submission: z.boolean().optional(),
   media: z.array(mediaItemSchema).optional(),
   specs: z.array(specItemSchema).optional(),
   deliverables_all: z.array(deliverableItemSchema).optional(),
@@ -65,21 +73,31 @@ const productSchema = z.object({
 export async function GET(req: NextRequest) {
   const auth = await requireStaff(req, ['super_admin', 'admin', 'support']);
   if (auth instanceof NextResponse) return auth;
-  const { data, error } = await auth.supabase
-    .from('products')
-    .select('*, product_media(*), product_specs(*), product_deliverables(*)')
-    .order('created_at', { ascending: false });
+  const [{ data, error }, deliveryConfigMap] = await Promise.all([
+    auth.supabase
+      .from('products')
+      .select('*, product_media(*), product_specs(*), product_deliverables(*)')
+      .order('created_at', { ascending: false }),
+    loadProductDeliveryConfigMap(auth.supabase),
+  ]);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const sortByOrder = <T extends { sort_order?: number | null }>(arr?: T[] | null) =>
     [...(arr ?? [])].sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0));
 
-  const items = (data ?? []).map((p) => ({
-    ...p,
-    product_media: sortByOrder(p.product_media),
-    product_specs: sortByOrder(p.product_specs),
-    product_deliverables: sortByOrder(p.product_deliverables),
-  }));
+  const items = (data ?? []).map((p) => {
+    const cfg = deliveryConfigMap[p.id];
+    return {
+      ...p,
+      delivery_duration_ar: cfg?.delivery_duration_ar ?? '',
+      post_purchase_instructions_ar: cfg?.post_purchase_instructions_ar ?? '',
+      require_buyer_submission:
+        cfg?.require_buyer_submission ?? isOnboardingRequiredByDefault(p.delivery_type),
+      product_media: sortByOrder(p.product_media),
+      product_specs: sortByOrder(p.product_specs),
+      product_deliverables: sortByOrder(p.product_deliverables),
+    };
+  });
 
   return NextResponse.json({ items });
 }
@@ -91,7 +109,16 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: 'بيانات المنتج غير مكتملة أو غير صالحة.' }, { status: 400 });
   }
-  const { id: _ignore, media, specs, deliverables_all, ...payload } = parsed.data;
+  const {
+    id: _ignore,
+    media,
+    specs,
+    deliverables_all,
+    delivery_duration_ar,
+    post_purchase_instructions_ar,
+    require_buyer_submission,
+    ...payload
+  } = parsed.data;
   void _ignore;
 
   const { data, error } = await auth.supabase
@@ -100,6 +127,18 @@ export async function POST(req: NextRequest) {
     .select()
     .single();
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+
+  await saveProductDeliveryConfigEntry(
+    auth.supabase,
+    data.id,
+    {
+      delivery_duration_ar: delivery_duration_ar ?? '',
+      post_purchase_instructions_ar: post_purchase_instructions_ar ?? '',
+      require_buyer_submission:
+        require_buyer_submission ?? isOnboardingRequiredByDefault(data.delivery_type),
+    },
+    auth.userId
+  );
 
   if (media?.length) {
     const { error: mediaErr } = await auth.supabase.from('product_media').insert(
@@ -156,7 +195,16 @@ export async function PATCH(req: NextRequest) {
   if (!id) return NextResponse.json({ error: 'معرّف المنتج مطلوب.' }, { status: 400 });
   const parsed = productSchema.partial().safeParse(raw);
   if (!parsed.success) return NextResponse.json({ error: 'بيانات التعديل غير صالحة.' }, { status: 400 });
-  const { id: _ignore, media, specs, deliverables_all, ...updates } = parsed.data;
+  const {
+    id: _ignore,
+    media,
+    specs,
+    deliverables_all,
+    delivery_duration_ar,
+    post_purchase_instructions_ar,
+    require_buyer_submission,
+    ...updates
+  } = parsed.data;
   void _ignore;
 
   const { data, error } =
@@ -165,6 +213,27 @@ export async function PATCH(req: NextRequest) {
       : await auth.supabase.from('products').select().eq('id', id).single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+
+  if (
+    delivery_duration_ar !== undefined ||
+    post_purchase_instructions_ar !== undefined ||
+    require_buyer_submission !== undefined
+  ) {
+    await saveProductDeliveryConfigEntry(
+      auth.supabase,
+      id,
+      {
+        ...(delivery_duration_ar !== undefined
+          ? { delivery_duration_ar: delivery_duration_ar ?? '' }
+          : {}),
+        ...(post_purchase_instructions_ar !== undefined
+          ? { post_purchase_instructions_ar: post_purchase_instructions_ar ?? '' }
+          : {}),
+        ...(require_buyer_submission !== undefined ? { require_buyer_submission } : {}),
+      },
+      auth.userId
+    );
+  }
 
   if (media !== undefined) {
     await auth.supabase.from('product_media').delete().eq('product_id', id);

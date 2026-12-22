@@ -29,12 +29,19 @@ export function CategoriesTab() {
     return list;
   }, [products, selectedCategoryId, selectedDeliveryFilter, sortBy]);
 
+  const activeCategory = useMemo(
+    () => categories.find((c) => c.id === selectedCategoryId) ?? null,
+    [categories, selectedCategoryId]
+  );
+
   return (
     <div className="space-y-4 px-4 pb-8">
       <div>
-        <h1 className="text-[22px] font-black text-[#17183F]">أقسام المتجر والحلول</h1>
+        <h1 className="text-[22px] font-black text-[#17183F]">
+          {activeCategory ? activeCategory.name_ar : 'أقسام المتجر والحلول'}
+        </h1>
         <p className="mt-0.5 text-xs text-[#656583]">
-          استعرض المنتجات حسب التصنيف أو نموذج التسليم
+          {activeCategory?.description_ar || 'استعرض المنتجات حسب التصنيف أو نموذج التسليم'}
         </p>
       </div>
 

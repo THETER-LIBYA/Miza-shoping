@@ -17,6 +17,7 @@ import {
   LayoutDashboard,
   Palette,
   RefreshCw,
+  Rocket,
   Server,
   ShieldCheck,
   ShoppingCart,
@@ -57,6 +58,8 @@ export function DynamicIcon({
       return <Gift className={className} />;
     case 'code':
       return <Code2 className={className} />;
+    case 'rocket':
+      return <Rocket className={className} />;
     case 'layers':
       return <Layers className={className} />;
     case 'server':

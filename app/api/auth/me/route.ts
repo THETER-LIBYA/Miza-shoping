@@ -1,4 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { DeliveryType, OrderItem } from '@/types/zarnix';
+import {
+  getDefaultDeliveryDuration,
+  getDefaultPostPurchaseInstructions,
+  isOnboardingRequiredByDefault,
+  loadOrderOnboardingMaps,
+  loadProductDeliveryConfigMap,
+} from '@/lib/delivery-onboarding';
 import { requireAuthenticatedUser } from '@/lib/security/guards';
 
 export async function GET(req: NextRequest) {
@@ -88,6 +96,17 @@ export async function GET(req: NextRequest) {
   const rawFullName = profile.full_name?.trim() || '';
   const profileIncomplete = !rawFullName || rawFullName === 'عميل ميزا شوب';
 
+  const orderRows = (ordersRes.data ?? []) as Array<{
+    id: string;
+    order_items?: OrderItem[];
+    [k: string]: unknown;
+  }>;
+  const orderIds = orderRows.map((o) => o.id);
+  const [deliveryConfigMap, onboardingByOrder] = await Promise.all([
+    loadProductDeliveryConfigMap(supabase),
+    loadOrderOnboardingMaps(supabase, orderIds),
+  ]);
+
   return NextResponse.json({
     user: {
       id: userId,
@@ -108,10 +127,26 @@ export async function GET(req: NextRequest) {
         }
       : null,
     ledger: ledgerRes.data ?? [],
-    orders: (ordersRes.data ?? []).map((o) => ({
-      ...o,
-      items: (o as unknown as { order_items?: unknown[] }).order_items ?? [],
-    })),
+    orders: orderRows.map((o) => {
+      const subMap = onboardingByOrder[o.id] ?? {};
+      const items = (o.order_items ?? []).map((item) => {
+        const cfg = deliveryConfigMap[item.product_id];
+        const dt = item.delivery_type as DeliveryType;
+        const requireSub =
+          cfg?.require_buyer_submission ?? isOnboardingRequiredByDefault(dt);
+        return {
+          ...item,
+          delivery_duration_ar:
+            cfg?.delivery_duration_ar || getDefaultDeliveryDuration(dt, false),
+          require_buyer_submission: requireSub,
+          post_purchase_instructions_ar:
+            cfg?.post_purchase_instructions_ar ||
+            (requireSub ? getDefaultPostPurchaseInstructions(dt) : ''),
+          onboarding_submission: subMap[item.id] ?? null,
+        };
+      });
+      return { ...o, items };
+    }),
     notifications: notifRes.data ?? [],
   });
 }

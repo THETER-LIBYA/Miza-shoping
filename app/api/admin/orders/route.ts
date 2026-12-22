@@ -1,8 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireStaff, writeAuditLog } from '@/lib/admin-auth';
+import {
+  getDefaultDeliveryDuration,
+  isOnboardingRequiredByDefault,
+  loadOrderOnboardingMaps,
+  loadProductDeliveryConfigMap,
+} from '@/lib/delivery-onboarding';
 import { isSafeRelativeOrHttpUrl } from '@/lib/security/guards';
 import { dispatchPushToUsers } from '@/lib/web-push';
+import type { DeliveryType } from '@/types/zarnix';
 
 const safeOptionalUrl = z
   .string()
@@ -55,7 +62,38 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ items: data ?? [] });
+
+  const orderRows = (data ?? []) as Array<{
+    id: string;
+    order_items?: Array<{ id: string; product_id: string; delivery_type: DeliveryType; [k: string]: unknown }>;
+    [k: string]: unknown;
+  }>;
+  const orderIds = orderRows.map((o) => o.id);
+  const [deliveryConfigMap, onboardingByOrder] = await Promise.all([
+    loadProductDeliveryConfigMap(auth.supabase),
+    loadOrderOnboardingMaps(auth.supabase, orderIds),
+  ]);
+
+  const enriched = orderRows.map((o) => {
+    const subMap = onboardingByOrder[o.id] ?? {};
+    return {
+      ...o,
+      order_items: (o.order_items ?? []).map((item) => {
+        const cfg = deliveryConfigMap[item.product_id];
+        const requireSub =
+          cfg?.require_buyer_submission ?? isOnboardingRequiredByDefault(item.delivery_type);
+        return {
+          ...item,
+          delivery_duration_ar:
+            cfg?.delivery_duration_ar || getDefaultDeliveryDuration(item.delivery_type, false),
+          require_buyer_submission: requireSub,
+          onboarding_submission: subMap[item.id] ?? null,
+        };
+      }),
+    };
+  });
+
+  return NextResponse.json({ items: enriched });
 }
 
 export async function PATCH(req: NextRequest) {

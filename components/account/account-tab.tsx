@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Bell,
   ChevronLeft,
+  Clock,
   Download,
   ExternalLink,
   FileText,
@@ -22,6 +23,7 @@ import { WalletPanel } from './wallet-panel';
 import { NotificationsCenter } from './notifications-center';
 import { SecurityCenterPanel } from './security-center-panel';
 import { EditProfilePanel, SupportPanel } from './profile-support-panels';
+import { OrderOnboardingCard } from './order-onboarding-card';
 import { PWAInstallButton } from '@/components/pwa/pwa-install-button';
 import {
   formatArabicDate,
@@ -42,7 +44,9 @@ export function AccountTab() {
     setAuthModalOpen,
     setActiveTab,
     signOut,
+    refreshUserData,
     showToast,
+    storeSettings,
   } = useStore();
 
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -138,19 +142,36 @@ export function AccountTab() {
                               {formatLYD(item.unit_price_lyd * item.quantity)}
                             </span>
                           </div>
-                          <p className="text-[11px] text-[#656583]">
-                            حالة التسليم: <strong>{getOrderStatusLabel(item.delivery_status).label_ar}</strong>
-                          </p>
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#656583]">
+                            <span>
+                              حالة التسليم: <strong>{getOrderStatusLabel(item.delivery_status).label_ar}</strong>
+                            </span>
+                            {item.delivery_duration_ar && (
+                              <span className="inline-flex items-center gap-1 font-bold text-[#5B24DC]">
+                                <Clock className="h-3 w-3 shrink-0" />
+                                <span>مدة التسليم: {item.delivery_duration_ar}</span>
+                              </span>
+                            )}
+                          </div>
                           {item.hosting_expires_at && (
                             <p className="text-[11px] font-bold text-[#1D5BB8]">
                               تاريخ انتهاء الاستضافة: {formatArabicDate(item.hosting_expires_at)}
                             </p>
                           )}
                           {item.admin_access_notes && (
-                            <p className="rounded-xl bg-white p-2 text-[11px] text-[#17183F] border border-[#702BE8]/10">
+                            <p className="whitespace-pre-line rounded-xl bg-white p-2 text-[11px] text-[#17183F] border border-[#702BE8]/10">
                               بيانات التسليم: {item.admin_access_notes}
                             </p>
                           )}
+                          {order.status !== 'cancelled' &&
+                            order.status !== 'refunded' &&
+                            (item.require_buyer_submission || item.onboarding_submission) && (
+                              <OrderOnboardingCard
+                                orderId={order.id}
+                                item={item}
+                                onSubmitted={() => void refreshUserData()}
+                              />
+                            )}
                           <div className="flex flex-wrap gap-2 pt-1">
                             {item.storage_file_path && (
                               <button
@@ -202,17 +223,24 @@ export function AccountTab() {
         {accountSection === 'support' && <SupportPanel />}
 
         {accountSection === 'policies' && (
-          <div className="z-glass-card rounded-[24px] p-5 space-y-3 text-xs text-[#656583] leading-relaxed">
+          <div className="z-glass-card rounded-[24px] p-5 space-y-4 text-xs text-[#4B4B6B] leading-relaxed">
             <h2 className="text-lg font-black text-[#17183F]">سياسة الخصوصية والشروط</h2>
-            <p>
-              يتم تسليم المنتجات الرقمية الكاملة فور تأكيد الطلب من المحفظة، بينما تخضع المنتجات
-              المركبة والمشاريع القائمة لعملية إعداد ونقل ملكية موثقة عبر الإدارة ولا تُسجل كتسليم
-              فوري.
-            </p>
-            <p>
-              لا يتم تخزين رموز التحقق OTP أو أسرار الدفع على متصفح المستخدم، وتتم كافة عمليات شحن
-              المحفظة عبر Webhook موقّع من MyPay لضمان سلامة الأرصدة.
-            </p>
+            <div className="space-y-1.5">
+              <h3 className="text-sm font-extrabold text-[#17183F]">سياسة الخصوصية</h3>
+              <p className="whitespace-pre-line">{storeSettings.policies.privacy_ar}</p>
+            </div>
+            <div className="space-y-1.5 border-t border-[#702BE8]/10 pt-3">
+              <h3 className="text-sm font-extrabold text-[#17183F]">الشروط والأحكام</h3>
+              <p className="whitespace-pre-line">{storeSettings.policies.terms_ar}</p>
+            </div>
+            {storeSettings.policies.delivery_notice &&
+              storeSettings.policies.delivery_notice.trim() !==
+                storeSettings.policies.terms_ar.trim() && (
+                <div className="space-y-1.5 border-t border-[#702BE8]/10 pt-3">
+                  <h3 className="text-sm font-extrabold text-[#17183F]">ضوابط التسليم والملكية</h3>
+                  <p className="whitespace-pre-line">{storeSettings.policies.delivery_notice}</p>
+                </div>
+              )}
           </div>
         )}
       </div>
@@ -286,7 +314,9 @@ export function AccountTab() {
             <Wallet className="h-5 w-5" />
           </span>
           <span className="block text-right">
-            <span className="block text-[11px] font-semibold text-white/80">محفظة MIZA - ميزا شوب</span>
+            <span className="block text-[11px] font-semibold text-white/80">
+              محفظة {storeSettings.store.name}
+            </span>
             <span className="block text-lg font-black tabular-nums">{formatLYD(wallet?.balance ?? 0)}</span>
           </span>
         </span>

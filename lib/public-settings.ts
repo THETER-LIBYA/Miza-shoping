@@ -1,0 +1,154 @@
+import { ZARKON_COMPANY } from './company';
+
+export interface PublicStoreInfo {
+  name: string;
+  tagline_ar: string;
+  support_email: string;
+  support_phone: string;
+}
+
+export interface PublicPaymentsInfo {
+  topup_min_lyd: number;
+  topup_max_lyd: number;
+  mypay_notice_ar: string;
+}
+
+export interface PublicPoliciesInfo {
+  privacy_ar: string;
+  terms_ar: string;
+  delivery_notice: string;
+}
+
+export interface PublicStoreSettings {
+  store: PublicStoreInfo;
+  payments: PublicPaymentsInfo;
+  policies: PublicPoliciesInfo;
+}
+
+export const HARD_MIN_TOPUP_LYD = 10;
+export const HARD_MAX_TOPUP_LYD = 5000;
+
+export const DEFAULT_PUBLIC_SETTINGS: PublicStoreSettings = {
+  store: {
+    name: 'MIZA - ميزا شوب',
+    tagline_ar: 'إحدى منصات شركة زاركون لتقنية المعلومات',
+    support_email: ZARKON_COMPANY.email,
+    support_phone: ZARKON_COMPANY.phoneDisplay,
+  },
+  payments: {
+    topup_min_lyd: HARD_MIN_TOPUP_LYD,
+    topup_max_lyd: HARD_MAX_TOPUP_LYD,
+    mypay_notice_ar: 'تتم عمليات شحن المحفظة تلقائياً بعد تأكيد بوابة الدفع الآمنة MyPay.',
+  },
+  policies: {
+    privacy_ar:
+      'لا يتم تخزين رموز التحقق OTP أو أسرار الدفع على متصفح المستخدم، وتُحفظ بيانات الحساب والطلبات بسرية تامة ولا تُشارك مع أي طرف خارجي إلا بالقدر اللازم لتنفيذ عملية الشراء والدفع.',
+    terms_ar:
+      'تتم كافة عمليات شحن المحفظة عبر بوابة MyPay الموقّعة لضمان سلامة الأرصدة، وتخضع عمليات شراء المنتجات والخدمات الرقمية لبنود الترخيص الموضحة في صفحة كل منتج.',
+    delivery_notice:
+      'يتم تسليم المنتجات الرقمية الكاملة فور تأكيد الطلب من المحفظة، بينما تخضع المنتجات المركبة والمشاريع القائمة لعملية إعداد ونقل ملكية موثقة عبر الإدارة ولا تُسجل كتسليم فوري.',
+  },
+};
+
+function safeString(value: unknown, fallback: string, maxLen: number): string {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim();
+  if (!trimmed) return fallback;
+  return trimmed.slice(0, maxLen);
+}
+
+function safeEmail(value: unknown, fallback: string): string {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim().slice(0, 160);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return fallback;
+  return trimmed;
+}
+
+function safePhone(value: unknown, fallback: string): string {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim().slice(0, 32);
+  if (!/^[+\d][\d\s-]{5,24}$/.test(trimmed)) return fallback;
+  return trimmed;
+}
+
+export function sanitizeTopupLimits(
+  rawMin: unknown,
+  rawMax: unknown
+): { min: number; max: number } {
+  const parsedMin = typeof rawMin === 'number' ? rawMin : Number(rawMin);
+  const parsedMax = typeof rawMax === 'number' ? rawMax : Number(rawMax);
+
+  const min =
+    Number.isFinite(parsedMin) && parsedMin >= HARD_MIN_TOPUP_LYD && parsedMin < HARD_MAX_TOPUP_LYD
+      ? Math.round(parsedMin)
+      : HARD_MIN_TOPUP_LYD;
+  const max =
+    Number.isFinite(parsedMax) && parsedMax > min && parsedMax <= HARD_MAX_TOPUP_LYD
+      ? Math.round(parsedMax)
+      : HARD_MAX_TOPUP_LYD;
+
+  return { min, max };
+}
+
+export function buildSafeTelHref(phone: string): string {
+  const cleaned = phone.replace(/[^\d+]/g, '');
+  return cleaned ? `tel:${cleaned}` : ZARKON_COMPANY.phoneHref;
+}
+
+export function buildSafeMailHref(email: string): string {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+    ? `mailto:${email.trim()}`
+    : ZARKON_COMPANY.emailHref;
+}
+
+export function normalizePublicSettings(
+  rows?: Array<{ key: string; value: unknown }> | null
+): PublicStoreSettings {
+  const list = Array.isArray(rows) ? rows : [];
+  const getObj = (key: string): Record<string, unknown> => {
+    const found = list.find((r) => r.key === key)?.value;
+    return found && typeof found === 'object' && !Array.isArray(found)
+      ? (found as Record<string, unknown>)
+      : {};
+  };
+
+  const sp = getObj('store_public');
+  const pp = getObj('payments_public');
+  const pol = getObj('policies_public');
+
+  const limits = sanitizeTopupLimits(
+    pp.topup_min_lyd ?? sp.min_deposit_lyd,
+    pp.topup_max_lyd ?? sp.max_deposit_lyd
+  );
+
+  return {
+    store: {
+      name: safeString(sp.name, DEFAULT_PUBLIC_SETTINGS.store.name, 80),
+      tagline_ar: safeString(
+        sp.tagline_ar ?? sp.tagline,
+        DEFAULT_PUBLIC_SETTINGS.store.tagline_ar,
+        140
+      ),
+      support_email: safeEmail(sp.support_email, DEFAULT_PUBLIC_SETTINGS.store.support_email),
+      support_phone: safePhone(sp.support_phone, DEFAULT_PUBLIC_SETTINGS.store.support_phone),
+    },
+    payments: {
+      topup_min_lyd: limits.min,
+      topup_max_lyd: limits.max,
+      mypay_notice_ar: safeString(
+        pp.mypay_notice_ar,
+        DEFAULT_PUBLIC_SETTINGS.payments.mypay_notice_ar,
+        500
+      ),
+    },
+    policies: {
+      privacy_ar: safeString(pol.privacy_ar, DEFAULT_PUBLIC_SETTINGS.policies.privacy_ar, 6000),
+      terms_ar: safeString(pol.terms_ar, DEFAULT_PUBLIC_SETTINGS.policies.terms_ar, 6000),
+      delivery_notice: safeString(
+        pol.delivery_notice,
+        DEFAULT_PUBLIC_SETTINGS.policies.delivery_notice,
+        3000
+      ),
+    },
+  };
+}

@@ -6,6 +6,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import type {
@@ -34,6 +35,8 @@ import {
 } from '@/lib/supabase/client';
 import { clearServiceWorkerCaches } from '@/components/pwa/sw-registrar';
 import { playNotificationChime } from '@/lib/biometrics-client';
+import { DEFAULT_PUBLIC_SETTINGS, type PublicStoreSettings } from '@/lib/public-settings';
+import type { PublicProductDeliveryMeta } from '@/lib/delivery-onboarding';
 
 interface ToastState {
   message: string;
@@ -41,12 +44,15 @@ interface ToastState {
 }
 
 interface StoreContextValue {
-  // Catalog
+  // Catalog & live public settings
   categories: Category[];
   products: Product[];
   banners: Banner[];
   catalogLoading: boolean;
   refreshCatalog: () => Promise<void>;
+  storeSettings: PublicStoreSettings;
+  deliveryMeta: Record<string, PublicProductDeliveryMeta>;
+  refreshSettings: () => Promise<void>;
 
   // Navigation state (App Shell)
   activeTab: AppTab;
@@ -113,6 +119,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
   const [banners, setBanners] = useState<Banner[]>(INITIAL_BANNERS);
   const [catalogLoading, setCatalogLoading] = useState(false);
+  const [storeSettings, setStoreSettings] = useState<PublicStoreSettings>(DEFAULT_PUBLIC_SETTINGS);
+  const [deliveryMeta, setDeliveryMeta] = useState<Record<string, PublicProductDeliveryMeta>>({});
+  const lastSyncRef = useRef<number>(0);
 
   const [activeTab, setActiveTab] = useState<AppTab>('home');
   const [accountSection, setAccountSection] = useState<AccountSection>('overview');
@@ -144,16 +153,42 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const refreshSettings = useCallback(async () => {
+    try {
+      const res = await fetch('/api/settings', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json()) as PublicStoreSettings & {
+        deliveryMeta?: Record<string, PublicProductDeliveryMeta>;
+      };
+      if (data && data.store && data.payments && data.policies) {
+        setStoreSettings({
+          store: data.store,
+          payments: data.payments,
+          policies: data.policies,
+        });
+      }
+      if (data?.deliveryMeta && typeof data.deliveryMeta === 'object') {
+        setDeliveryMeta(data.deliveryMeta);
+      }
+    } catch {
+      // Keep current/default settings on transient network error
+    }
+  }, []);
+
   // Zero browser storage: cart & favorites remain strictly in React memory for maximum security.
-  // Fetch server readiness status (no secrets exposed)
+  // Fetch server readiness status (no secrets exposed) and public store settings
   useEffect(() => {
-    fetch('/api/status')
+    fetch('/api/status', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data) setStatus(data as IntegrationStatus);
       })
       .catch(() => {});
-  }, []);
+    const t = window.setTimeout(() => {
+      void refreshSettings();
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [refreshSettings]);
 
   const loadUserRecords = useCallback(
     async (
@@ -288,16 +323,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         .order('created_at', { ascending: false }),
     ]);
 
+    const byOrder = <T extends { sort_order?: number | null }>(rows?: T[] | null): T[] =>
+      [...(rows ?? [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+
     const nextCategories = catRes.data ? (catRes.data as Category[]) : null;
     const nextBanners = bnRes.data ? (bnRes.data as Banner[]) : null;
     const nextProducts = prodRes.data
       ? prodRes.data.map((p) => {
           const raw = p as Record<string, unknown>;
-          const dels = (raw.product_deliverables as Product['deliverables']) ?? [];
+          const dels = byOrder(raw.product_deliverables as Array<Product['deliverables'][number] & { sort_order?: number }>);
           return {
             ...p,
-            media: (raw.product_media as Product['media']) ?? [],
-            specs: (raw.product_specs as Product['specs']) ?? [],
+            media: byOrder(raw.product_media as Array<Product['media'][number] & { sort_order?: number }>),
+            specs: byOrder(raw.product_specs as Array<Product['specs'][number] & { sort_order?: number }>),
             deliverables: dels.filter((d) => d.kind === 'deliverable'),
             features: dels.filter((d) => d.kind === 'feature'),
             highlights: dels
@@ -358,6 +396,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
     };
   }, [fetchCatalogRows, loadUserRecords]);
+
+  // Keep storefront synced with Admin changes when user switches back to this tab
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastSyncRef.current < 20_000) return;
+      lastSyncRef.current = now;
+      void refreshSettings();
+      void loadCatalog();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [refreshSettings, loadCatalog]);
 
   // Realtime notifications & wallet updates when signed in
   useEffect(() => {
@@ -443,17 +495,27 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (user) await loadUserRecords(user.id, accessToken);
   }, [user, accessToken, loadUserRecords]);
 
-  const markNotificationRead = useCallback(async (id: string) => {
-    const res = await fetch('/api/notifications', {
-      method: 'PATCH',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ZarnixStore' },
-      body: JSON.stringify({ id }),
-    });
-    if (res.ok) {
-      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
-    }
-  }, []);
+  const markNotificationRead = useCallback(
+    async (id: string) => {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'ZarnixStore',
+      };
+      if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
+      }
+      const res = await fetch('/api/notifications', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({ id }),
+      });
+      if (res.ok) {
+        setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
+      }
+    },
+    [accessToken]
+  );
 
   const addToCart = useCallback(
     (product: Product) => {
@@ -533,6 +595,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       banners,
       catalogLoading,
       refreshCatalog: loadCatalog,
+      storeSettings,
+      deliveryMeta,
+      refreshSettings,
       activeTab,
       setActiveTab,
       accountSection,
@@ -576,6 +641,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       banners,
       catalogLoading,
       loadCatalog,
+      storeSettings,
+      deliveryMeta,
+      refreshSettings,
       activeTab,
       accountSection,
       selectedCategoryId,

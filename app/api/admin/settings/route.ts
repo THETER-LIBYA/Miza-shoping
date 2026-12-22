@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireStaff, writeAuditLog } from '@/lib/admin-auth';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 export async function GET(req: NextRequest) {
   const auth = await requireStaff(req, ['super_admin', 'admin']);
   if (auth instanceof NextResponse) return auth;
@@ -30,22 +33,64 @@ export async function GET(req: NextRequest) {
     auditQuery,
   ]);
 
-  return NextResponse.json({
-    settings: settingsRes.data ?? [],
-    auditLogs: auditRes.data ?? [],
-  });
+  return NextResponse.json(
+    {
+      settings: settingsRes.data ?? [],
+      auditLogs: auditRes.data ?? [],
+    },
+    { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+  );
 }
 
-const settingSchema = z.object({
-  key: z.enum(['store_public', 'payments_public', 'policies_public']),
-  value: z.record(z.string(), z.unknown()),
+const storePublicSchema = z.object({
+  key: z.literal('store_public'),
+  value: z.object({
+    name: z.string().trim().min(1).max(80),
+    tagline: z.string().trim().max(140).optional(),
+    tagline_ar: z.string().trim().max(140),
+    support_email: z.string().trim().email().max(160),
+    support_phone: z.string().trim().regex(/^[+\d][\d\s-]{5,24}$/).max(32),
+  }),
 });
+
+const paymentsPublicSchema = z.object({
+  key: z.literal('payments_public'),
+  value: z
+    .object({
+      topup_min_lyd: z.number().finite().min(10).max(4999),
+      topup_max_lyd: z.number().finite().min(11).max(5000),
+      mypay_notice_ar: z.string().trim().max(500),
+    })
+    .refine((v) => v.topup_min_lyd < v.topup_max_lyd, {
+      message: 'الحد الأدنى يجب أن يكون أقل من الحد الأقصى.',
+    }),
+});
+
+const policiesPublicSchema = z.object({
+  key: z.literal('policies_public'),
+  value: z.object({
+    privacy_ar: z.string().trim().max(6000),
+    terms_ar: z.string().trim().max(6000),
+    delivery_notice: z.string().trim().max(3000),
+  }),
+});
+
+const settingSchema = z.discriminatedUnion('key', [
+  storePublicSchema,
+  paymentsPublicSchema,
+  policiesPublicSchema,
+]);
 
 export async function PATCH(req: NextRequest) {
   const auth = await requireStaff(req, ['super_admin', 'admin']);
   if (auth instanceof NextResponse) return auth;
   const parsed = settingSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: 'بيانات الإعدادات غير صالحة.' }, { status: 400 });
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: 'بيانات الإعدادات غير صالحة. تحقق من صحة البريد، رقم الهاتف، وحدود الشحن.' },
+      { status: 400 }
+    );
+  }
 
   const { error } = await auth.supabase
     .from('app_settings')
@@ -65,5 +110,5 @@ export async function PATCH(req: NextRequest) {
     after_state: parsed.data.value,
   });
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
 }

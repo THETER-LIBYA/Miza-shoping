@@ -19,6 +19,11 @@ import {
   Wand2,
 } from 'lucide-react';
 import type { Category, DeliveryType, Product } from '@/types/zarnix';
+import {
+  DELIVERY_DURATION_PRESETS,
+  getDefaultPostPurchaseInstructions,
+  isOnboardingRequiredByDefault,
+} from '@/lib/delivery-onboarding';
 import { calcDiscountPercent, formatLYD, getDeliveryTypeMeta } from '@/lib/format';
 import { adminHeaders, downloadCsv, type AdminProductRow, type NotifyFn } from './admin-types';
 import {
@@ -65,6 +70,9 @@ const DEFAULT_FORM = {
   hosting_duration_months: '',
   domain_included: false,
   renewal_included: false,
+  delivery_duration_ar: '',
+  require_buyer_submission: false,
+  post_purchase_instructions_ar: '',
   is_unique_asset: false,
   is_sold: false,
   allow_multiple_qty: false,
@@ -200,6 +208,12 @@ export function AdminProductsView({
       hosting_duration_months: p.hosting_duration_months ? String(p.hosting_duration_months) : '',
       domain_included: Boolean(p.domain_included),
       renewal_included: Boolean(p.renewal_included),
+      delivery_duration_ar: p.delivery_duration_ar ?? '',
+      require_buyer_submission:
+        typeof p.require_buyer_submission === 'boolean'
+          ? p.require_buyer_submission
+          : isOnboardingRequiredByDefault(p.delivery_type),
+      post_purchase_instructions_ar: p.post_purchase_instructions_ar ?? '',
       is_unique_asset: Boolean(p.is_unique_asset),
       is_sold: Boolean(p.is_sold),
       allow_multiple_qty: Boolean(p.allow_multiple_qty),
@@ -260,6 +274,9 @@ export function AdminProductsView({
       hosting_duration_months: form.hosting_duration_months ? Number(form.hosting_duration_months) : null,
       domain_included: form.domain_included,
       renewal_included: form.renewal_included,
+      delivery_duration_ar: form.delivery_duration_ar.trim(),
+      require_buyer_submission: form.require_buyer_submission,
+      post_purchase_instructions_ar: form.post_purchase_instructions_ar.trim(),
       is_unique_asset: form.delivery_type === 'existing_live_project' ? true : form.is_unique_asset,
       is_sold: form.is_sold,
       allow_multiple_qty: form.delivery_type === 'existing_live_project' ? false : form.allow_multiple_qty,
@@ -840,7 +857,19 @@ export function AdminProductsView({
                   نموذج التسليم *
                   <select
                     value={form.delivery_type}
-                    onChange={(e) => setForm((f) => ({ ...f, delivery_type: e.target.value as DeliveryType }))}
+                    onChange={(e) => {
+                      const nextType = e.target.value as DeliveryType;
+                      setForm((f) => ({
+                        ...f,
+                        delivery_type: nextType,
+                        require_buyer_submission: isOnboardingRequiredByDefault(nextType),
+                        post_purchase_instructions_ar:
+                          f.post_purchase_instructions_ar.trim() ||
+                          !isOnboardingRequiredByDefault(nextType)
+                            ? f.post_purchase_instructions_ar
+                            : getDefaultPostPurchaseInstructions(nextType),
+                      }));
+                    }}
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 font-bold outline-none"
                   >
                     <option value="full_source_package">كود مصدري كامل</option>
@@ -931,6 +960,69 @@ export function AdminProductsView({
                     <span>{opt.label}</span>
                   </label>
                 ))}
+              </div>
+              <div className="rounded-xl border border-[#702BE8]/20 bg-[#F7F3FF]/70 p-3.5 space-y-3">
+                <label className="block font-bold text-[#17183F]">
+                  مدة التسليم المتوقعة (تظهر للعميل قبل الشراء)
+                  <input
+                    type="text"
+                    value={form.delivery_duration_ar}
+                    onChange={(e) => setForm((f) => ({ ...f, delivery_duration_ar: e.target.value }))}
+                    placeholder="مثال: خلال 2 - 4 أيام عمل"
+                    className="mt-1 w-full rounded-xl border border-[#702BE8]/20 bg-white px-3 py-2 outline-none focus:border-[#702BE8]"
+                  />
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {DELIVERY_DURATION_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setForm((f) => ({ ...f, delivery_duration_ar: preset }))}
+                      className={`rounded-full px-2.5 py-1 text-[10.5px] font-bold transition ${
+                        form.delivery_duration_ar === preset
+                          ? 'bg-[#702BE8] text-white'
+                          : 'bg-white border border-[#702BE8]/20 text-[#4F20C7] hover:bg-[#EFEAFE]'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+                <label className="flex items-start gap-2 font-bold text-[#17183F] cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={form.require_buyer_submission}
+                    onChange={(e) =>
+                      setForm((f) => ({
+                        ...f,
+                        require_buyer_submission: e.target.checked,
+                        post_purchase_instructions_ar:
+                          e.target.checked && !f.post_purchase_instructions_ar.trim()
+                            ? getDefaultPostPurchaseInstructions(f.delivery_type)
+                            : f.post_purchase_instructions_ar,
+                      }))
+                    }
+                    className="mt-0.5"
+                  />
+                  <span>طلب إرسال بيانات التجهيز من العميل بعد الدفع</span>
+                </label>
+                {form.require_buyer_submission && (
+                  <label className="block font-bold text-[#17183F]">
+                    تعليمات ما بعد الدفع للعميل (مثل إنشاء Gmail جديد والدومين)
+                    <textarea
+                      rows={4}
+                      value={form.post_purchase_instructions_ar}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, post_purchase_instructions_ar: e.target.value }))
+                      }
+                      placeholder="1. أنشئ حساب Gmail جديد مخصص للمشروع&#10;2. اكتب اسم الدومين المطلوب&#10;3. أرسل البيانات في النموذج بالأسفل..."
+                      className="mt-1 w-full rounded-xl border border-[#702BE8]/20 bg-white px-3 py-2 leading-relaxed outline-none focus:border-[#702BE8]"
+                    />
+                    <span className="mt-1 block text-[10.5px] font-semibold text-[#656583]">
+                      تظهر هذه التعليمات بشكل خاص للعميل فقط بعد إتمام الدفع، ويصل رده مباشرة داخل قسم الطلبات في لوحة التحكم.
+                    </span>
+                  </label>
+                )}
               </div>
             </>
           )}

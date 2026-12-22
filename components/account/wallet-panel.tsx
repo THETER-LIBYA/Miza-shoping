@@ -51,7 +51,10 @@ export function WalletPanel() {
     setAuthModalOpen,
     refreshUserData,
     showToast,
+    storeSettings,
   } = useStore();
+  const minTopup = storeSettings.payments.topup_min_lyd;
+  const maxTopup = storeSettings.payments.topup_max_lyd;
   const [topupOpen, setTopupOpen] = useState(false);
   const [selectedTxId, setSelectedTxId] = useState<string | null>(null);
   const [amount, setAmount] = useState<number>(50);
@@ -163,8 +166,8 @@ export function WalletPanel() {
     }
     setGatewayMsg(null);
     const numericAmount = Number(customAmount || amount);
-    if (!Number.isFinite(numericAmount) || numericAmount < 10 || numericAmount > 5000) {
-      setGatewayMsg('يجب أن يكون مبلغ الشحن بين 10 و 5000 د.ل.');
+    if (!Number.isFinite(numericAmount) || numericAmount < minTopup || numericAmount > maxTopup) {
+      setGatewayMsg(`يجب أن يكون مبلغ الشحن بين ${minTopup} و ${maxTopup} د.ل.`);
       return;
     }
     if (!activeMethod) {
@@ -459,17 +462,23 @@ export function WalletPanel() {
               ))}
             </div>
 
-            <div className="flex items-center gap-2 rounded-2xl border border-[#702BE8]/20 bg-[#F9F7FE] px-3 py-2.5 mb-4">
+            <div className="flex items-center gap-2 rounded-2xl border border-[#702BE8]/20 bg-[#F9F7FE] px-3 py-2.5 mb-2">
               <input
                 type="number"
-                min={10}
-                max={5000}
+                min={minTopup}
+                max={maxTopup}
                 value={customAmount}
                 onChange={(e) => setCustomAmount(e.target.value)}
                 className="w-full bg-transparent text-lg font-black text-[#17183F] outline-none tabular-nums"
               />
               <span className="text-xs font-black text-[#702BE8] shrink-0">د.ل (LYD)</span>
             </div>
+            <p className="mb-3 text-[11px] font-medium text-[#656583] leading-relaxed">
+              الحدود الحالية: {minTopup} – {maxTopup} د.ل
+              {storeSettings.payments.mypay_notice_ar
+                ? ` · ${storeSettings.payments.mypay_notice_ar}`
+                : ''}
+            </p>
 
             <p className="text-xs font-bold text-[#656583] mb-2">وسيلة الدفع المتاحة</p>
             {enabledMethodObjects.length === 0 ? (

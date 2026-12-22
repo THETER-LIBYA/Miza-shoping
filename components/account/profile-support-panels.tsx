@@ -5,6 +5,7 @@ import { Loader2, MessageSquare, Plus, Send, UserCheck } from 'lucide-react';
 import { useStore } from '@/context/store-context';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { formatArabicDate } from '@/lib/format';
+import { buildSafeMailHref } from '@/lib/public-settings';
 
 interface SupportMessage {
   id: string;
@@ -151,7 +152,7 @@ export function EditProfilePanel() {
 }
 
 export function SupportPanel() {
-  const { user, orders, setAuthModalOpen, showToast, status } = useStore();
+  const { user, orders, setAuthModalOpen, showToast, status, storeSettings } = useStore();
   const [tickets, setTickets] = useState<TicketRow[]>([]);
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
@@ -182,7 +183,13 @@ export function SupportPanel() {
         <h2 className="text-base font-black text-[#17183F]">الدعم الفني</h2>
         <p className="text-xs text-[#656583] leading-relaxed">
           سجّل دخولك لفتح تذكرة دعم ومتابعة الردود مباشرة، أو راسلنا عبر{' '}
-          <span dir="ltr" className="font-bold text-[#4F20C7]">info@ZARKON.ly</span>
+          <a
+            href={buildSafeMailHref(storeSettings.store.support_email)}
+            dir="ltr"
+            className="font-bold text-[#4F20C7] hover:underline"
+          >
+            {storeSettings.store.support_email}
+          </a>
         </p>
         <button
           type="button"
