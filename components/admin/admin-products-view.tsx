@@ -15,8 +15,10 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Sparkles,
   Trash2,
   Wand2,
+  X,
 } from 'lucide-react';
 import type { Category, DeliveryType, Product } from '@/types/zarnix';
 import {
@@ -120,6 +122,14 @@ export function AdminProductsView({
   const [confirmTarget, setConfirmTarget] = useState<{ id: string; title: string; restore: boolean } | null>(null);
   const [acting, setActing] = useState(false);
 
+  // AI Autofill Assistant
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiBrief, setAiBrief] = useState('');
+  const [aiDuration, setAiDuration] = useState('خلال 3 أيام عمل');
+  const [aiPriceHint, setAiPriceHint] = useState('');
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiError, setAiError] = useState('');
+
   const loadProducts = useCallback(async () => {
     if (!isStaffReady) return;
     setLoading(true);
@@ -185,6 +195,10 @@ export function AdminProductsView({
       { kind: 'feature', label_ar: 'تصميم عصري متجاوب مع الجوال', icon_key: 'check' },
     ]);
     setEditorTab('basic');
+    setAiOpen(false);
+    setAiBrief('');
+    setAiPriceHint('');
+    setAiError('');
     setEditorOpen(true);
   };
 
@@ -235,7 +249,123 @@ export function AdminProductsView({
       }))
     );
     setEditorTab('basic');
+    setAiOpen(false);
+    setAiBrief('');
+    setAiPriceHint('');
+    setAiError('');
     setEditorOpen(true);
+  };
+
+  const handleAiAutofill = async () => {
+    const cleanBrief = aiBrief.trim();
+    if (cleanBrief.length < 5) {
+      setAiError('اكتب وصفاً مختصراً للمنتج أو التطبيق (5 أحرف على الأقل).');
+      return;
+    }
+    if (!isStaffReady) {
+      setAiError('هذه الميزة تتطلب فتح بوابة الإدارة وربط حساب الموظف.');
+      return;
+    }
+    setAiError('');
+    setAiGenerating(true);
+    try {
+      const priceNum = aiPriceHint.trim() ? Number(aiPriceHint) : null;
+      const res = await fetch('/api/admin/products/ai-draft', {
+        method: 'POST',
+        credentials: 'include',
+        headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          brief: cleanBrief,
+          preferred_duration_ar: aiDuration.trim(),
+          preferred_price_lyd:
+            priceNum !== null && Number.isFinite(priceNum) && priceNum > 0 ? priceNum : null,
+          categories: categories.map((c) => ({ id: c.id, name_ar: c.name_ar })),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        draft?: {
+          title_ar: string;
+          subtitle_ar: string;
+          slug: string;
+          category_id: string;
+          badge_label_ar: string;
+          badge_tone: 'purple' | 'green' | 'gold' | 'blue' | 'violet';
+          short_description_ar: string;
+          description_ar: string;
+          delivery_type: DeliveryType;
+          price_lyd: number;
+          original_price_lyd: number | null;
+          hosting_duration_months: number | null;
+          domain_included: boolean;
+          renewal_included: boolean;
+          delivery_duration_ar: string;
+          instant_delivery: boolean;
+          is_unique_asset: boolean;
+          allow_multiple_qty: boolean;
+          is_featured: boolean;
+          is_best_seller: boolean;
+          require_buyer_submission: boolean;
+          post_purchase_instructions_ar: string;
+          license_summary_ar: string;
+          transfer_checklist_ar: string[];
+          specs: EditableSpec[];
+          deliverables: EditableDeliverable[];
+        };
+      };
+      if (!res.ok || !data.draft) {
+        setAiError(data.error || 'تعذر توليد بيانات المنتج. حاول مرة أخرى.');
+        return;
+      }
+
+      const d = data.draft;
+      setForm((prev) => ({
+        ...prev,
+        title_ar: d.title_ar || prev.title_ar,
+        subtitle_ar: d.subtitle_ar || prev.subtitle_ar,
+        slug: d.slug || prev.slug,
+        category_id: d.category_id || prev.category_id,
+        badge_label_ar: d.badge_label_ar || prev.badge_label_ar,
+        badge_tone: d.badge_tone || prev.badge_tone,
+        short_description_ar: d.short_description_ar || prev.short_description_ar,
+        description_ar: d.description_ar || prev.description_ar,
+        delivery_type: d.delivery_type,
+        price_lyd: String(d.price_lyd),
+        original_price_lyd: d.original_price_lyd ? String(d.original_price_lyd) : '',
+        hosting_duration_months: d.hosting_duration_months ? String(d.hosting_duration_months) : '',
+        domain_included: d.domain_included,
+        renewal_included: d.renewal_included,
+        delivery_duration_ar: d.delivery_duration_ar,
+        instant_delivery: d.instant_delivery,
+        is_unique_asset: d.is_unique_asset,
+        allow_multiple_qty: d.allow_multiple_qty,
+        is_featured: d.is_featured,
+        is_best_seller: d.is_best_seller,
+        require_buyer_submission: d.require_buyer_submission,
+        post_purchase_instructions_ar: d.post_purchase_instructions_ar,
+        license_summary_ar: d.license_summary_ar,
+        transfer_checklist_text: (d.transfer_checklist_ar ?? []).join('\n'),
+      }));
+
+      if (d.specs && d.specs.length > 0) {
+        setSpecs(d.specs);
+      }
+      if (d.deliverables && d.deliverables.length > 0) {
+        setDeliverables(d.deliverables);
+      }
+
+      setAiOpen(false);
+      setEditorTab('basic');
+      onNotify(
+        `تمت تعبئة جميع الحقول بنجاح (${d.specs.length} مواصفة و${d.deliverables.length} ميزة/مخرج) — راجعها واضغط نشر.`,
+        'success'
+      );
+    } catch {
+      setAiError('تعذر الاتصال بالخادم لتوليد الحقول. تحقق من الإنترنت وحاول مجدداً.');
+    } finally {
+      setAiGenerating(false);
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -672,6 +802,163 @@ export function AdminProductsView({
           </div>
         }
       >
+        {/* AI Smart Autofill Trigger & Panel */}
+        <div className="mb-3.5">
+          {!aiOpen ? (
+            <button
+              type="button"
+              onClick={() => {
+                setAiError('');
+                setAiOpen(true);
+              }}
+              className="flex w-full items-center justify-between gap-2 rounded-2xl border border-[#702BE8]/25 bg-gradient-to-l from-[#702BE8] via-[#5F25D4] to-[#4F20C7] px-4 py-3 text-right text-white shadow-sm transition hover:opacity-95 active:scale-[0.99]"
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/15">
+                  <Sparkles className="h-4 w-4 text-white" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs font-black">تعبئة ذكية بالذكاء الاصطناعي</span>
+                  <span className="block text-[10.5px] font-medium text-white/80 truncate">
+                    اكتب وصفاً مختصراً للمنتج وسيملأ جميع التبويبات تلقائياً
+                  </span>
+                </span>
+              </span>
+              <span className="shrink-0 rounded-xl bg-white/20 px-2.5 py-1 text-[10.5px] font-extrabold">
+                جرّبه
+              </span>
+            </button>
+          ) : (
+            <div className="rounded-2xl border border-[#702BE8]/30 bg-gradient-to-b from-[#F8F5FF] to-white p-3.5 space-y-3 text-xs shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#702BE8] text-white">
+                    <Sparkles className="h-3.5 w-3.5" />
+                  </span>
+                  <div>
+                    <p className="font-black text-[#17183F]">مساعد تعبئة المنتج بالذكاء الاصطناعي</p>
+                    <p className="text-[10px] font-semibold text-slate-500">
+                      يحلل فكرتك ويملأ: الأساسي، التسعير والتسليم، تعليمات العميل، المواصفات والمميزات
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAiOpen(false)}
+                  aria-label="إغلاق المساعد"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white border border-slate-200 text-slate-500 hover:bg-slate-50"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  {
+                    label: 'متجر عطور (3 أيام)',
+                    duration: 'خلال 3 أيام عمل',
+                    text: 'متجر إلكتروني فاخر لبيع العطور مع سلة شراء ولوحة تحكم لإدارة المنتجات والطلبات وربط بوابة الدفع MyPay وتجهيزه على دومين واستضافة العميل',
+                  },
+                  {
+                    label: 'تطبيق توصيل (أسبوع)',
+                    duration: 'خلال أسبوع عمل',
+                    text: 'تطبيق موبايل لتوصيل الطلبات والمطاعم مع تطبيق مندوب ولوحة تحكم إدارية وإشعارات فورية وتتبع الطلب على الخريطة',
+                  },
+                  {
+                    label: 'منظومة مبيعات (أسبوع)',
+                    duration: 'خلال أسبوع عمل',
+                    text: 'منظومة مبيعات وكاشير POS وإدارة مخزون وفواتير وتقارير أرباح يومية وشهرية تدعم الباركود وتعدد المستخدمين',
+                  },
+                ].map((ex) => (
+                  <button
+                    key={ex.label}
+                    type="button"
+                    onClick={() => {
+                      setAiBrief(ex.text);
+                      setAiDuration(ex.duration);
+                      setAiError('');
+                    }}
+                    className="rounded-lg border border-[#702BE8]/20 bg-white px-2.5 py-1 text-[10.5px] font-bold text-[#5B21B6] hover:bg-[#F3EDFF]"
+                  >
+                    {ex.label}
+                  </button>
+                ))}
+              </div>
+
+              <textarea
+                rows={3}
+                value={aiBrief}
+                onChange={(e) => {
+                  setAiBrief(e.target.value);
+                  if (aiError) setAiError('');
+                }}
+                placeholder="اكتب باختصار ما هو التطبيق أو الموقع الذي ستصممه ومميزاته الرئيسية..."
+                className="w-full rounded-xl border border-[#702BE8]/25 bg-white px-3 py-2.5 leading-relaxed outline-none focus:border-[#702BE8]"
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <p className="mb-1 text-[10.5px] font-bold text-slate-600">مدة التسليم:</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {['فوري', 'خلال 3 أيام عمل', 'خلال أسبوع عمل', 'خلال أسبوعين'].map((dur) => (
+                      <button
+                        key={dur}
+                        type="button"
+                        onClick={() => setAiDuration(dur)}
+                        className={`rounded-lg px-2 py-1 text-[10.5px] font-bold transition ${
+                          aiDuration === dur
+                            ? 'bg-[#702BE8] text-white'
+                            : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {dur}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <label className="block text-[10.5px] font-bold text-slate-600">
+                  سعر مقترح اختياري (د.ل)
+                  <input
+                    type="number"
+                    min={0}
+                    value={aiPriceHint}
+                    onChange={(e) => setAiPriceHint(e.target.value)}
+                    placeholder="اتركه فارغاً ليقترح السعر تلقائياً"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs tabular-nums outline-none focus:border-[#702BE8]"
+                  />
+                </label>
+              </div>
+
+              {aiError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-bold text-rose-700">
+                  {aiError}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  disabled={aiGenerating}
+                  onClick={() => void handleAiAutofill()}
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#702BE8] py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-[#5B21B6] disabled:opacity-60"
+                >
+                  {aiGenerating ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>جارٍ التحليل وتعبئة الحقول...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-4 w-4" />
+                      <span>تحليل وتعبئة جميع الحقول الآن</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
         <div className="mb-4 flex gap-1.5 overflow-x-auto no-scrollbar border-b border-slate-200 pb-2.5">
           {[
             { id: 'basic', label: 'أساسي' },
