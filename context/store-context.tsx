@@ -30,6 +30,7 @@ import {
 import {
   clearInMemoryAuth,
   getSupabaseBrowserClient,
+  setBrowserAccessToken,
 } from '@/lib/supabase/client';
 import { clearServiceWorkerCaches } from '@/components/pwa/sw-registrar';
 import { playNotificationChime } from '@/lib/biometrics-client';
@@ -151,15 +152,52 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       .catch(() => {});
   }, []);
 
-  const loadUserRecords = useCallback(async (uid: string) => {
+  const loadUserRecords = useCallback(async (uid: string, tokenOverride?: string | null) => {
+    if (tokenOverride) {
+      setBrowserAccessToken(tokenOverride);
+    }
+
+    const headers: Record<string, string> = {
+      'X-Requested-With': 'ZarnixStore',
+    };
+    if (tokenOverride) {
+      headers.Authorization = `Bearer ${tokenOverride}`;
+    }
+
+    try {
+      const res = await fetch('/api/auth/me', {
+        credentials: 'include',
+        headers,
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          user?: UserProfile;
+          wallet?: WalletAccount | null;
+          ledger?: WalletLedgerEntry[];
+          orders?: Order[];
+          notifications?: NotificationItem[];
+        };
+        if (data.user) {
+          setUser(data.user);
+        }
+        if (data.wallet !== undefined) setWallet(data.wallet);
+        if (Array.isArray(data.ledger)) setLedger(data.ledger);
+        if (Array.isArray(data.orders)) setOrders(data.orders);
+        if (Array.isArray(data.notifications)) setNotifications(data.notifications);
+        return;
+      }
+    } catch {
+      // Fallback below using authenticated browser client
+    }
+
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
 
     const [profileRes, rolesRes, walletRes, ledgerRes, ordersRes, notifRes] =
       await Promise.all([
-        supabase.from('profiles').select('id, full_name, phone, email').eq('id', uid).single(),
+        supabase.from('profiles').select('id, full_name, phone, email').eq('id', uid).maybeSingle(),
         supabase.from('user_roles').select('role').eq('user_id', uid),
-        supabase.from('wallet_accounts').select('*').eq('user_id', uid).single(),
+        supabase.from('wallet_accounts').select('*').eq('user_id', uid).maybeSingle(),
         supabase
           .from('wallet_ledger')
           .select('*')
@@ -181,11 +219,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ]);
 
     if (profileRes.data) {
+      const cleanEmail =
+        profileRes.data.email && !profileRes.data.email.endsWith('@phone.miza.local')
+          ? profileRes.data.email
+          : undefined;
       setUser({
         id: profileRes.data.id,
         full_name: profileRes.data.full_name || 'عميل ميزا شوب',
         phone: profileRes.data.phone || '',
-        email: profileRes.data.email || undefined,
+        email: cleanEmail,
         roles: (rolesRes.data ?? []).map((r) => r.role),
       });
     }
@@ -284,8 +326,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { authenticated?: boolean; access_token?: string; user?: { id: string } } | null) => {
         if (!cancelled && data?.authenticated && data.access_token && data.user?.id) {
+          setBrowserAccessToken(data.access_token);
           setAccessToken(data.access_token);
-          void loadUserRecords(data.user.id);
+          void loadUserRecords(data.user.id, data.access_token);
         }
       })
       .catch(() => {});
@@ -331,9 +374,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const applySession = useCallback(
     async (newAccessToken: string, userId?: string) => {
+      setBrowserAccessToken(newAccessToken);
       setAccessToken(newAccessToken);
       if (userId) {
-        await loadUserRecords(userId);
+        await loadUserRecords(userId, newAccessToken);
         return;
       }
       const res = await fetch('/api/auth/session', {
@@ -341,9 +385,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         headers: { 'X-Requested-With': 'ZarnixStore' },
       });
       if (res.ok) {
-        const data = (await res.json()) as { authenticated?: boolean; user?: { id: string } };
+        const data = (await res.json()) as {
+          authenticated?: boolean;
+          access_token?: string;
+          user?: { id: string };
+        };
         if (data.authenticated && data.user?.id) {
-          await loadUserRecords(data.user.id);
+          await loadUserRecords(data.user.id, data.access_token || newAccessToken);
         }
       }
     },
@@ -368,8 +416,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [showToast]);
 
   const refreshUserData = useCallback(async () => {
-    if (user) await loadUserRecords(user.id);
-  }, [user, loadUserRecords]);
+    if (user) await loadUserRecords(user.id, accessToken);
+  }, [user, accessToken, loadUserRecords]);
 
   const markNotificationRead = useCallback(async (id: string) => {
     const res = await fetch('/api/notifications', {
@@ -541,7 +589,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     <StoreContext.Provider value={value}>
       {children}
       {toast && (
-        <div className="fixed bottom-24 left-1/2 z-[70] -translate-x-1/2 px-4 w-full max-w-md pointer-events-none">
+        <div className="fixed top-4 left-1/2 z-[80] -translate-x-1/2 px-4 w-full max-w-md pointer-events-none pt-safe">
           <div
             className={`mx-auto w-fit max-w-full rounded-2xl px-4 py-2.5 text-xs font-bold text-white shadow-xl backdrop-blur-md ${
               toast.tone === 'success'

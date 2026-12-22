@@ -1,6 +1,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-let browserClient: SupabaseClient | null = null;
+let anonBrowserClient: SupabaseClient | null = null;
+let authedBrowserClient: SupabaseClient | null = null;
+let activeAccessToken: string | null = null;
 
 // Strictly in-memory session storage adapter — zero tokens in localStorage or sessionStorage.
 const memoryStore = new Map<string, string>();
@@ -21,14 +23,50 @@ export function isSupabasePublicConfigured(): boolean {
   );
 }
 
+export function setBrowserAccessToken(token: string | null): void {
+  if (typeof window === 'undefined') return;
+  const clean = token?.trim() || null;
+  if (clean === activeAccessToken) return;
+
+  activeAccessToken = clean;
+  if (!clean) {
+    authedBrowserClient = null;
+    return;
+  }
+
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) {
+    authedBrowserClient = null;
+    return;
+  }
+
+  authedBrowserClient = createClient(url, anonKey, {
+    global: {
+      headers: {
+        Authorization: `Bearer ${clean}`,
+      },
+    },
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storage: memoryOnlyStorage,
+    },
+  });
+  authedBrowserClient.realtime.setAuth(clean);
+}
+
 export function getSupabaseBrowserClient(): SupabaseClient | null {
   if (typeof window === 'undefined') return null;
+  if (authedBrowserClient) return authedBrowserClient;
+
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !anonKey) return null;
 
-  if (!browserClient) {
-    browserClient = createClient(url, anonKey, {
+  if (!anonBrowserClient) {
+    anonBrowserClient = createClient(url, anonKey, {
       auth: {
         persistSession: false,
         autoRefreshToken: false,
@@ -37,9 +75,11 @@ export function getSupabaseBrowserClient(): SupabaseClient | null {
       },
     });
   }
-  return browserClient;
+  return anonBrowserClient;
 }
 
 export function clearInMemoryAuth(): void {
   memoryStore.clear();
+  activeAccessToken = null;
+  authedBrowserClient = null;
 }
