@@ -3,14 +3,20 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Bell,
+  CheckCircle2,
   Eye,
   EyeOff,
   Loader2,
   MessageSquare,
   RefreshCw,
+  Search,
   Send,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
   Star,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { formatArabicDate } from '@/lib/format';
 import { adminHeaders, type NotifyFn } from './admin-types';
@@ -18,6 +24,7 @@ import {
   AdminPageHeader,
   ConfirmModal,
   EmptyState,
+  StatCard,
   StatusBadge,
 } from './admin-ui';
 
@@ -404,6 +411,63 @@ interface SelectableUser {
   phone: string;
 }
 
+interface NotificationStats {
+  totalSent: number;
+  readCount: number;
+  unreadCount: number;
+  activePushDevices: number;
+  pushUsersCount: number;
+}
+
+const NOTIF_CATEGORY_META: Record<
+  string,
+  { label: string; tone: 'purple' | 'blue' | 'amber' | 'green' | 'rose' | 'slate' }
+> = {
+  promo: { label: 'عرض / تسويق', tone: 'purple' },
+  general: { label: 'عام', tone: 'slate' },
+  order: { label: 'طلب', tone: 'blue' },
+  wallet: { label: 'محفظة', tone: 'green' },
+  security: { label: 'أمان', tone: 'rose' },
+  support: { label: 'دعم فني', tone: 'amber' },
+};
+
+const QUICK_TEMPLATES: Array<{
+  label: string;
+  category: 'general' | 'promo' | 'order' | 'wallet' | 'security' | 'support';
+  title: string;
+  body: string;
+  href: string;
+}> = [
+  {
+    label: 'عرض جديد',
+    category: 'promo',
+    title: 'عرض حصري لفترة محدودة في ميزا شوب',
+    body: 'اكتشف أحدث التخفيضات على التطبيقات والمتاجر الإلكترونية الجاهزة من زاركون اليوم.',
+    href: '/?tab=categories',
+  },
+  {
+    label: 'تذكير شحن المحفظة',
+    category: 'wallet',
+    title: 'اشحن محفظتك في ميزا شوب بسهولة',
+    body: 'أصبح شحن رصيد المحفظة عبر MyPay متاحاً فوراً لتسريع طلباتك واستلام مشاريعك الرقمية.',
+    href: '/?tab=account',
+  },
+  {
+    label: 'تحديث المتجر',
+    category: 'general',
+    title: 'إطلاق تحديث جديد لمنصة MIZA',
+    body: 'أضفنا تحسينات جديدة على السرعة وتجربة الطلب ومركز الإشعارات الفورية لخدمتكم بشكل أفضل.',
+    href: '/',
+  },
+  {
+    label: 'إشعار صيانة',
+    category: 'security',
+    title: 'تنبيه صيانة مجدولة قصيرة',
+    body: 'سنقوم بصيانة فنية سريعة لتحسين الأداء خلال الساعة القادمة. جميع الطلبات والبيانات محفوظة بأمان.',
+    href: '/',
+  },
+];
+
 export function AdminNotificationsView({
   accessToken,
   isStaffReady,
@@ -414,9 +478,17 @@ export function AdminNotificationsView({
   onNotify: NotifyFn;
 }) {
   const [items, setItems] = useState<NotificationLog[]>([]);
+  const [stats, setStats] = useState<NotificationStats>({
+    totalSent: 0,
+    readCount: 0,
+    unreadCount: 0,
+    activePushDevices: 0,
+    pushUsersCount: 0,
+  });
+  const [pushConfigured, setPushConfigured] = useState(false);
   const [users, setUsers] = useState<SelectableUser[]>([]);
   const [loading, setLoading] = useState(false);
-  const [mode, setMode] = useState<'all' | 'single'>('all');
+  const [mode, setMode] = useState<'all' | 'buyers' | 'staff' | 'single'>('all');
   const [userId, setUserId] = useState('');
   const [manualUuid, setManualUuid] = useState(false);
   const [title, setTitle] = useState('');
@@ -427,6 +499,12 @@ export function AdminNotificationsView({
   >('promo');
   const [sendPush, setSendPush] = useState(true);
   const [sending, setSending] = useState(false);
+  const [testingSelf, setTestingSelf] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [catFilter, setCatFilter] = useState('all');
+  const [readFilter, setReadFilter] = useState<'all' | 'read' | 'unread'>('all');
+  const [delItem, setDelItem] = useState<NotificationLog | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
     if (!isStaffReady) return;
@@ -444,6 +522,8 @@ export function AdminNotificationsView({
       ]);
       const data = (await nRes.json().catch(() => ({}))) as {
         items?: NotificationLog[];
+        pushConfigured?: boolean;
+        stats?: NotificationStats;
         error?: string;
       };
       if (!nRes.ok) {
@@ -451,6 +531,8 @@ export function AdminNotificationsView({
         return;
       }
       setItems(data.items ?? []);
+      setPushConfigured(Boolean(data.pushConfigured));
+      if (data.stats) setStats(data.stats);
       if (uRes.ok) {
         const uData = (await uRes.json().catch(() => ({}))) as { items?: SelectableUser[] };
         setUsers(uData.items ?? []);
@@ -486,15 +568,15 @@ export function AdminNotificationsView({
       });
       const data = (await res.json().catch(() => ({}))) as {
         count?: number;
-        push?: { sent?: number };
+        push?: { sent?: number; failed?: number };
         error?: string;
       };
       if (!res.ok) {
         onNotify(data.error || 'تعذر إرسال الإشعار', 'error');
         return;
       }
-      const pushNote = sendPush && data.push?.sent ? ` (ووصل Web Push إلى ${data.push.sent} جهاز)` : '';
-      onNotify(`تم إرسال الإشعار الفوري إلى ${data.count ?? 1} عميل${pushNote}`, 'success');
+      const pushNote = sendPush && data.push?.sent ? ` (وصل Push إلى ${data.push.sent} جهاز)` : '';
+      onNotify(`تم إرسال الإشعار الفوري إلى ${data.count ?? 1} مستلم${pushNote}`, 'success');
       setTitle('');
       setBody('');
       setActionHref('');
@@ -504,11 +586,88 @@ export function AdminNotificationsView({
     }
   };
 
+  const handleSelfTest = async () => {
+    if (!isStaffReady) return;
+    setTestingSelf(true);
+    try {
+      const res = await fetch('/api/admin/notifications', {
+        method: 'POST',
+        credentials: 'include',
+        headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          target_mode: 'self_test',
+          title_ar: title.trim() || 'اختبار إشعار MIZA Control',
+          body_ar: body.trim() || 'هذه رسالة تجريبية للتأكد من وصول الإشعارات الفورية وWeb Push إلى جهازك بنجاح.',
+          category,
+          action_href: actionHref.trim() || '/admin',
+          send_push: true,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        push?: { sent?: number; skipped?: number };
+        error?: string;
+      };
+      if (!res.ok) {
+        onNotify(data.error || 'تعذر إرسال الإشعار التجريبي', 'error');
+        return;
+      }
+      const sentPush = data.push?.sent ?? 0;
+      onNotify(
+        sentPush > 0
+          ? `تم إرسال التجربة إلى جرس الإدارة ووصل Push إلى ${sentPush} جهاز!`
+          : 'تم إرسال التجربة إلى جرس الإدارة (فعّل إشعارات المتصفح من حسابك لاختبار Web Push).',
+        'success'
+      );
+      await load();
+    } finally {
+      setTestingSelf(false);
+    }
+  };
+
+  const confirmDeleteLog = async () => {
+    if (!delItem || !isStaffReady) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/admin/notifications?id=${encodeURIComponent(delItem.id)}`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: adminHeaders(accessToken),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        onNotify(data.error || 'تعذر حذف السجل', 'error');
+        return;
+      }
+      onNotify('تم حذف الإشعار من السجل', 'success');
+      setDelItem(null);
+      await load();
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const readRate =
+    stats.totalSent > 0 ? Math.round((stats.readCount / stats.totalSent) * 100) : 0;
+
+  const filteredItems = items.filter((n) => {
+    if (catFilter !== 'all' && n.category !== catFilter) return false;
+    if (readFilter === 'read' && !n.is_read) return false;
+    if (readFilter === 'unread' && n.is_read) return false;
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      n.title_ar.toLowerCase().includes(q) ||
+      n.body_ar.toLowerCase().includes(q) ||
+      (n.profiles?.full_name || '').toLowerCase().includes(q) ||
+      (n.profiles?.phone || '').toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div className="space-y-4">
       <AdminPageHeader
-        title="بث الإشعارات الفورية"
-        subtitle="أرسل إشعاراً مباشراً لعميل محدد أو بثاً جماعياً لكل العملاء النشطين عبر Supabase Realtime و Web Push."
+        title="مركز الإشعارات الاحترافي"
+        subtitle="بث فوري وموجّه عبر Supabase Realtime وWeb Push مع قوالب جاهزة ومعاينة شاشة القفل وإحصائيات الوصول."
         actions={
           isStaffReady && (
             <button
@@ -525,31 +684,125 @@ export function AdminNotificationsView({
       />
 
       {!isStaffReady ? (
-        <EmptyState icon={Bell} title="بانتظار ربط قاعدة البيانات" description="سجّل دخول المدير لإرسال إشعارات فورية للعملاء." />
+        <EmptyState
+          icon={Bell}
+          title="بانتظار ربط قاعدة البيانات"
+          description="سجّل دخول المدير لإدارة الإشعارات الفورية ومراقبة الأجهزة المفعّلة."
+        />
       ) : (
         <>
-          <form onSubmit={handleSend} className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 text-xs">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <select
-                value={mode}
-                onChange={(e) => setMode(e.target.value as 'all' | 'single')}
-                className="rounded-xl border border-slate-200 px-3 py-2 font-bold"
-              >
-                <option value="all">جميع العملاء النشطين</option>
-                <option value="single">عميل محدد</option>
-              </select>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as typeof category)}
-                className="rounded-xl border border-slate-200 px-3 py-2 font-bold"
-              >
-                <option value="promo">عرض / تسويق</option>
-                <option value="general">إشعار عام</option>
-                <option value="order">طلب</option>
-                <option value="wallet">محفظة</option>
-                <option value="security">تنبيه أمان</option>
-                <option value="support">دعم فني</option>
-              </select>
+          {/* KPI Strip */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatCard
+              label="إجمالي الإرسالات"
+              value={stats.totalSent.toLocaleString('en-US')}
+              sub={`${stats.unreadCount.toLocaleString('en-US')} غير مقروءة`}
+              icon={Send}
+              accent="violet"
+              loading={loading && items.length === 0}
+            />
+            <StatCard
+              label="نسبة القراءة"
+              value={`${readRate}%`}
+              sub={`${stats.readCount.toLocaleString('en-US')} إشعار مقروء`}
+              icon={CheckCircle2}
+              accent="emerald"
+              loading={loading && items.length === 0}
+            />
+            <StatCard
+              label="أجهزة Web Push النشطة"
+              value={stats.activePushDevices.toLocaleString('en-US')}
+              sub={`${stats.pushUsersCount.toLocaleString('en-US')} مستخدم مشترك`}
+              icon={Smartphone}
+              accent="blue"
+              loading={loading && items.length === 0}
+            />
+            <StatCard
+              label="حالة مفاتيح VAPID"
+              value={pushConfigured ? 'مفعّلة وجاهزة' : 'غير مضبوطة'}
+              sub={pushConfigured ? 'إرسال خارجي للخلفية نشط' : 'أضف VAPID_PUBLIC/PRIVATE_KEY'}
+              icon={ShieldCheck}
+              accent={pushConfigured ? 'emerald' : 'amber'}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+            {/* Composer Form */}
+            <form
+              onSubmit={handleSend}
+              className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3.5 text-xs lg:col-span-7"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <h2 className="text-sm font-black text-[#17183F]">إنشاء وبث إشعار جديد</h2>
+                <button
+                  type="button"
+                  disabled={testingSelf}
+                  onClick={() => void handleSelfTest()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#702BE8]/25 bg-[#F3EDFF] px-3 py-1.5 text-[11px] font-extrabold text-[#5B21B6] hover:bg-[#EAE0FF] disabled:opacity-60"
+                >
+                  {testingSelf ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  <span>إرسال تجربة لجهازي الآن</span>
+                </button>
+              </div>
+
+              {/* Ready-made Arabic Templates */}
+              <div>
+                <p className="mb-1.5 text-[11px] font-bold text-slate-500">قوالب عربية جاهزة:</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.label}
+                      type="button"
+                      onClick={() => {
+                        setCategory(tpl.category);
+                        setTitle(tpl.title);
+                        setBody(tpl.body);
+                        setActionHref(tpl.href);
+                      }}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition hover:border-[#702BE8]/40 hover:bg-[#F3EDFF] hover:text-[#5B21B6]"
+                    >
+                      {tpl.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Audience Targeting */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">الفئة المستهدفة</label>
+                  <select
+                    value={mode}
+                    onChange={(e) => setMode(e.target.value as typeof mode)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-bold outline-none focus:border-[#702BE8]"
+                  >
+                    <option value="all">جميع العملاء النشطين</option>
+                    <option value="buyers">المشترون فقط (لديهم طلبات)</option>
+                    <option value="staff">فريق الإدارة والدعم</option>
+                    <option value="single">عميل محدد</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">تصنيف الإشعار</label>
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value as typeof category)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-bold outline-none focus:border-[#702BE8]"
+                  >
+                    <option value="promo">عرض / تسويق</option>
+                    <option value="general">إشعار عام</option>
+                    <option value="order">طلب</option>
+                    <option value="wallet">محفظة</option>
+                    <option value="security">تنبيه أمان</option>
+                    <option value="support">دعم فني</option>
+                  </select>
+                </div>
+              </div>
+
               {mode === 'single' && (
                 <div className="space-y-1">
                   {!manualUuid && users.length > 0 ? (
@@ -557,7 +810,7 @@ export function AdminNotificationsView({
                       required
                       value={userId}
                       onChange={(e) => setUserId(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 font-bold"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 font-bold outline-none focus:border-[#702BE8]"
                     >
                       <option value="">اختر العميل المستهدف</option>
                       {users.map((u) => (
@@ -588,77 +841,210 @@ export function AdminNotificationsView({
                   )}
                 </div>
               )}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <input
-                type="text"
-                required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="عنوان الإشعار..."
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-bold"
-              />
-              <input
-                type="text"
-                dir="ltr"
-                value={actionHref}
-                onChange={(e) => setActionHref(e.target.value)}
-                placeholder="رابط التوجيه (اختياري) مثال: /?tab=categories"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
-              />
-            </div>
-            <textarea
-              rows={2}
-              required
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              placeholder="نص الإشعار الذي سيصل للعميل..."
-              className="w-full rounded-xl border border-slate-200 px-3 py-2"
-            />
-            <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={sendPush}
-                onChange={(e) => setSendPush(e.target.checked)}
-                className="h-4 w-4 rounded accent-[#702BE8]"
-              />
-              <span>إرسال إشعار فوري للخارج (Web Push) لأجهزة العملاء المفعّلة</span>
-            </label>
-            <button
-              type="submit"
-              disabled={sending}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#702BE8] px-5 py-2.5 font-extrabold text-white"
-            >
-              {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              <span>إرسال الإشعار الآن</span>
-            </button>
-          </form>
 
-          <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-            <div className="border-b border-slate-100 px-4 py-3 text-sm font-black text-[#17183F]">
-              سجل آخر الإشعارات المرسلة ({items.length})
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  required
+                  maxLength={120}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="عنوان الإشعار..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-bold outline-none focus:border-[#702BE8]"
+                />
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={actionHref}
+                  onChange={(e) => setActionHref(e.target.value)}
+                  placeholder="رابط التوجيه (اختياري) مثال: /?tab=categories"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-mono text-[11px] outline-none focus:border-[#702BE8]"
+                />
+              </div>
+
+              <textarea
+                rows={3}
+                required
+                maxLength={600}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                placeholder="نص الإشعار الذي سيصل للعميل..."
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 leading-relaxed outline-none focus:border-[#702BE8]"
+              />
+
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sendPush}
+                  onChange={(e) => setSendPush(e.target.checked)}
+                  className="h-4 w-4 rounded accent-[#702BE8]"
+                />
+                <span>إرسال إشعار خارجي فوري (Web Push) لأجهزة المستلمين المفعّلة</span>
+              </label>
+
+              <button
+                type="submit"
+                disabled={sending}
+                className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#702BE8] px-6 py-2.5 font-extrabold text-white shadow-sm hover:bg-[#5B21B6] disabled:opacity-60"
+              >
+                {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                <span>إرسال الإشعار الآن</span>
+              </button>
+            </form>
+
+            {/* Live Lock-Screen Push Preview */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col justify-between gap-4 lg:col-span-5">
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-1.5 text-xs font-black text-[#17183F]">
+                    <Smartphone className="h-4 w-4 text-[#702BE8]" />
+                    <span>معاينة الإشعار على شاشة قفل الهاتف</span>
+                  </div>
+                  <StatusBadge tone={NOTIF_CATEGORY_META[category]?.tone ?? 'slate'}>
+                    {NOTIF_CATEGORY_META[category]?.label ?? category}
+                  </StatusBadge>
+                </div>
+
+                <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-b from-[#17183F] via-[#2C1B66] to-[#4F20C7] p-4 text-white shadow-lg">
+                  <div className="text-center mb-5 mt-1">
+                    <p className="text-[10px] font-semibold text-white/70">الأحد · معاينة حيّة</p>
+                    <p className="text-3xl font-black tracking-tight tabular-nums leading-none mt-1">
+                      09:41
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl bg-white/95 p-3.5 text-[#17183F] shadow-xl backdrop-blur-md">
+                    <div className="flex items-start gap-2.5">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#702BE8] to-[#5B21B6] text-xs font-black text-white shadow-sm">
+                        M
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-black text-[#5B21B6]">MIZA - ميزا شوب</span>
+                          <span className="text-[10px] font-semibold text-slate-400">الآن</span>
+                        </div>
+                        <p className="mt-0.5 text-xs font-black leading-snug line-clamp-1">
+                          {title.trim() || 'عنوان الإشعار يظهر هنا'}
+                        </p>
+                        <p className="mt-0.5 text-[11px] font-medium text-slate-600 leading-relaxed line-clamp-3">
+                          {body.trim() || 'اكتب نص الإشعار لمشاهدة شكله الفعلي كما سيصل على أجهزة أندرويد وiOS وسطح المكتب.'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 rounded-xl border border-slate-100 bg-slate-50 p-3 text-[11px] font-semibold text-slate-600">
+                <Users className="h-4 w-4 shrink-0 text-[#702BE8]" />
+                <span>
+                  الاستهداف الحالي:{' '}
+                  <strong className="text-[#17183F]">
+                    {mode === 'all'
+                      ? 'جميع العملاء غير المحظورين'
+                      : mode === 'buyers'
+                        ? 'العملاء أصحاب الطلبات الفعّالة فقط'
+                        : mode === 'staff'
+                          ? 'فريق الإدارة والدعم الفني'
+                          : 'عميل محدد بالمعرّف'}
+                  </strong>
+                </span>
+              </div>
             </div>
-            {items.length === 0 ? (
-              <p className="p-8 text-center text-xs text-slate-500">لا توجد إشعارات مرسلة بعد.</p>
+          </div>
+
+          {/* Searchable & Filterable Sent Log */}
+          <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+            <div className="flex flex-col gap-2.5 border-b border-slate-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="text-sm font-black text-[#17183F]">
+                سجل الإشعارات المرسلة ({filteredItems.length})
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <div className="relative flex-1 sm:w-52 sm:flex-initial">
+                  <Search className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="بحث بالعنوان أو العميل..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-8 pl-2.5 outline-none focus:border-[#702BE8] focus:bg-white"
+                  />
+                </div>
+                <select
+                  value={catFilter}
+                  onChange={(e) => setCatFilter(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-bold"
+                >
+                  <option value="all">كل التصنيفات</option>
+                  <option value="promo">عروض</option>
+                  <option value="general">عام</option>
+                  <option value="order">طلبات</option>
+                  <option value="wallet">محفظة</option>
+                  <option value="security">أمان</option>
+                  <option value="support">دعم فني</option>
+                </select>
+                <select
+                  value={readFilter}
+                  onChange={(e) => setReadFilter(e.target.value as typeof readFilter)}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-bold"
+                >
+                  <option value="all">الكل</option>
+                  <option value="unread">غير مقروءة</option>
+                  <option value="read">مقروءة</option>
+                </select>
+              </div>
+            </div>
+
+            {filteredItems.length === 0 ? (
+              <p className="p-8 text-center text-xs text-slate-500">لا توجد إشعارات مطابقة للبحث.</p>
             ) : (
               <div className="divide-y divide-slate-100 text-xs">
-                {items.map((n) => (
-                  <div key={n.id} className="flex items-start justify-between gap-2 px-4 py-3">
-                    <div className="min-w-0">
-                      <p className="font-extrabold text-[#17183F]">{n.title_ar}</p>
-                      <p className="text-slate-600 mt-0.5">{n.body_ar}</p>
-                      <p className="text-[10px] text-slate-400 mt-1">
-                        إلى: {n.profiles?.full_name || n.profiles?.phone || 'عميل'} · {n.is_read ? 'مقروء' : 'غير مقروء'}
-                      </p>
+                {filteredItems.map((n) => {
+                  const meta = NOTIF_CATEGORY_META[n.category] ?? { label: n.category, tone: 'slate' as const };
+                  return (
+                    <div
+                      key={n.id}
+                      className="flex items-start justify-between gap-3 px-4 py-3 hover:bg-slate-50/70"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-extrabold text-[#17183F]">{n.title_ar}</p>
+                          <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
+                          <StatusBadge tone={n.is_read ? 'green' : 'amber'}>
+                            {n.is_read ? 'مقروء' : 'غير مقروء'}
+                          </StatusBadge>
+                        </div>
+                        <p className="text-slate-600 mt-1 leading-relaxed">{n.body_ar}</p>
+                        <p className="text-[10px] text-slate-400 mt-1">
+                          إلى: {n.profiles?.full_name || n.profiles?.phone || 'مستخدم'} · {formatArabicDate(n.created_at)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDelItem(n)}
+                        title="حذف من السجل"
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
-                    <span className="shrink-0 text-[10px] text-slate-400">{formatArabicDate(n.created_at)}</span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
         </>
       )}
+
+      <ConfirmModal
+        open={Boolean(delItem)}
+        title="حذف الإشعار من السجل؟"
+        description="سيتم حذف هذا الإشعار نهائياً من قاعدة البيانات."
+        confirmLabel="حذف نهائياً"
+        loading={deleting}
+        onConfirm={() => void confirmDeleteLog()}
+        onCancel={() => setDelItem(null)}
+      />
     </div>
   );
 }

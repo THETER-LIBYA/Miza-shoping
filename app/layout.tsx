@@ -5,7 +5,9 @@ import { StoreProvider } from '@/context/store-context';
 import { ServiceWorkerRegistrar } from '@/components/pwa/sw-registrar';
 import { OfflineIndicator } from '@/components/pwa/offline-indicator';
 
+import { StoreAnalyticsTracker } from '@/components/analytics/store-analytics-tracker';
 import { buildOrganizationJsonLd, getSiteUrl, safeJsonLd, toAbsoluteUrl } from '@/lib/seo';
+import { loadSeoSettings } from '@/lib/seo-settings';
 
 const cairo = Cairo({
   subsets: ['arabic', 'latin'],
@@ -21,6 +23,8 @@ const tajawal = Tajawal({
   display: 'swap',
 });
 
+export const dynamic = 'force-dynamic';
+
 export const viewport: Viewport = {
   themeColor: '#702BE8',
   width: 'device-width',
@@ -29,90 +33,82 @@ export const viewport: Viewport = {
   viewportFit: 'cover',
 };
 
-const siteUrl = getSiteUrl();
-const googleVerification = process.env.GOOGLE_SITE_VERIFICATION?.trim();
+export async function generateMetadata(): Promise<Metadata> {
+  const siteUrl = getSiteUrl();
+  const seo = await loadSeoSettings();
+  const googleVerification =
+    seo.google_verification || process.env.GOOGLE_SITE_VERIFICATION?.trim() || '';
+  const bingVerification = seo.bing_verification || '';
+  const ogImageAbsolute = toAbsoluteUrl(seo.og_image_url);
 
-export const metadata: Metadata = {
-  metadataBase: new URL(siteUrl),
-  title: {
-    default: 'MIZA - ميزا شوب | شركة زاركون لتقنية المعلومات',
-    template: '%s | MIZA - ميزا شوب',
-  },
-  description:
-    'متجر المنتجات والحلول الرقمية في ليبيا من شركة زاركون لتقنية المعلومات (ZARKON): تطبيقات موبايل، مواقع ومتاجر إلكترونية، منظومات ERP وPOS جاهزة.',
-  keywords: [
-    'MIZA',
-    'ميزا شوب',
-    'ZARKON',
-    'زاركون',
-    'شركة زاركون لتقنية المعلومات',
-    'تطوير تطبيقات ليبيا',
-    'متاجر إلكترونية طرابلس',
-    'برمجة مواقع ليبيا',
-    'منظومات ERP ليبيا',
-    'منظومة مبيعات POS طرابلس',
-    'حلول رقمية ليبيا',
-    'شراء مشاريع برمجية جاهزة',
-    'ربط بوابات الدفع ليبيا MyPay',
-  ],
-  authors: [{ name: 'شركة زاركون لتقنية المعلومات (ZARKON)', url: `${siteUrl}/zarkon` }],
-  creator: 'ZARKON',
-  publisher: 'شركة زاركون لتقنية المعلومات',
-  category: 'technology',
-  alternates: {
-    canonical: '/',
-  },
-  robots: {
-    index: true,
-    follow: true,
-    googleBot: {
-      index: true,
-      follow: true,
-      'max-video-preview': -1,
-      'max-image-preview': 'large',
-      'max-snippet': -1,
+  const verification: Metadata['verification'] = {
+    ...(googleVerification ? { google: googleVerification } : {}),
+    ...(bingVerification ? { other: { 'msvalidate.01': bingVerification } } : {}),
+  };
+
+  return {
+    metadataBase: new URL(siteUrl),
+    title: {
+      default: seo.home_title,
+      template: seo.title_template,
     },
-  },
-  openGraph: {
-    title: 'MIZA - ميزا شوب | شركة زاركون لتقنية المعلومات',
-    description:
-      'تطبيقات موبايل، مواقع احترافية، متاجر إلكترونية ومنظومات أعمال جاهزة ومخصّصة من زاركون — طرابلس، ليبيا.',
-    url: siteUrl,
-    siteName: 'MIZA - ميزا شوب',
-    type: 'website',
-    locale: 'ar_LY',
-    images: [
-      {
-        url: toAbsoluteUrl('/images/zarkon/zarkon-tripoli-office.jpg'),
-        width: 1200,
-        height: 630,
-        alt: 'MIZA - ميزا شوب من شركة زاركون لتقنية المعلومات',
+    description: seo.meta_description,
+    keywords: seo.keywords,
+    authors: [{ name: 'شركة زاركون لتقنية المعلومات (ZARKON)', url: `${siteUrl}/zarkon` }],
+    creator: 'ZARKON',
+    publisher: 'شركة زاركون لتقنية المعلومات',
+    category: 'technology',
+    alternates: {
+      canonical: '/',
+    },
+    robots: {
+      index: seo.allow_indexing,
+      follow: seo.allow_follow,
+      googleBot: {
+        index: seo.allow_indexing,
+        follow: seo.allow_follow,
+        'max-video-preview': -1,
+        'max-image-preview': 'large',
+        'max-snippet': -1,
       },
-    ],
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'MIZA - ميزا شوب | شركة زاركون لتقنية المعلومات',
-    description:
-      'تطبيقات موبايل، مواقع احترافية، متاجر إلكترونية ومنظومات أعمال جاهزة ومخصّصة من زاركون.',
-    images: [toAbsoluteUrl('/images/zarkon/zarkon-tripoli-office.jpg')],
-  },
-  ...(googleVerification
-    ? { verification: { google: googleVerification } }
-    : {}),
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: 'default',
-    title: 'MIZA - ميزا شوب',
-  },
-  icons: {
-    icon: [
-      { url: '/icon.svg', type: 'image/svg+xml' },
-      { url: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
-    ],
-    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
-  },
-};
+    },
+    openGraph: {
+      title: seo.home_title,
+      description: seo.meta_description,
+      url: siteUrl,
+      siteName: 'MIZA - ميزا شوب',
+      type: 'website',
+      locale: 'ar_LY',
+      images: [
+        {
+          url: ogImageAbsolute,
+          width: 1200,
+          height: 630,
+          alt: seo.home_title,
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: seo.home_title,
+      description: seo.meta_description,
+      images: [ogImageAbsolute],
+    },
+    ...(googleVerification || bingVerification ? { verification } : {}),
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: 'default',
+      title: 'MIZA - ميزا شوب',
+    },
+    icons: {
+      icon: [
+        { url: '/icon.svg', type: 'image/svg+xml' },
+        { url: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+      ],
+      apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+    },
+  };
+}
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   const jsonLd = buildOrganizationJsonLd();
@@ -129,6 +125,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
         <StoreProvider>
           <ServiceWorkerRegistrar />
+          <StoreAnalyticsTracker />
           {children}
           <OfflineIndicator />
         </StoreProvider>

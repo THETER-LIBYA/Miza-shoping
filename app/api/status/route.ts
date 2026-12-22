@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getEnabledMyPayMethods, isMyPayConfigured } from '@/lib/mypay';
 import { isResalaConfigured } from '@/lib/resala';
 import { isSupabasePublicConfigured } from '@/lib/supabase/client';
-import { isWebPushConfigured } from '@/lib/web-push';
+import { getCleanVapidConfig, isWebPushConfigured } from '@/lib/web-push';
 
 export async function GET() {
   const supabaseConfigured =
@@ -11,7 +11,7 @@ export async function GET() {
   const mypayConfigured = isMyPayConfigured();
   const enabledPaymentMethods = mypayConfigured ? getEnabledMyPayMethods() : [];
   const pushConfigured = isWebPushConfigured();
-  const vapidPublicKey = pushConfigured ? process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? null : null;
+  const vapidPublicKey = pushConfigured ? getCleanVapidConfig().publicKey || null : null;
   const webauthnReady = supabaseConfigured;
 
   const missingEnvVars: string[] = [];

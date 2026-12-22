@@ -19,6 +19,7 @@ import { useStore } from '@/context/store-context';
 import type { NotificationItem, NotificationPreferences } from '@/types/zarnix';
 import { formatArabicDate, isSafeHttpUrl } from '@/lib/format';
 import {
+  isIosNonStandaloneBrowser,
   playNotificationChime,
   subscribeBrowserToPush,
   unsubscribeBrowserFromPush,
@@ -88,6 +89,8 @@ export function NotificationsCenter() {
   const [prefsLoading, setPrefsLoading] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushActive, setPushActive] = useState(false);
+  const [permStatus, setPermStatus] = useState<'default' | 'granted' | 'denied' | 'unsupported'>('default');
+  const [pushErrorHint, setPushErrorHint] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -102,6 +105,11 @@ export function NotificationsCenter() {
       if (res.ok) {
         const data = (await res.json()) as { preferences?: NotificationPreferences };
         if (data.preferences) setPrefs(data.preferences);
+      }
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        setPermStatus(Notification.permission);
+      } else {
+        setPermStatus('unsupported');
       }
       if ('serviceWorker' in navigator) {
         const reg = await navigator.serviceWorker.getRegistration();
@@ -145,19 +153,28 @@ export function NotificationsCenter() {
   };
 
   const handleEnablePush = async () => {
+    setPushErrorHint(null);
     if (!status.vapidPublicKey) {
-      showToast('مفاتيح الإشعارات الفورية (VAPID) غير مضافة على الخادم بعد.', 'info');
+      const msg = 'مفاتيح الإشعارات الفورية (VAPID) غير مضافة على الخادم بعد.';
+      setPushErrorHint(msg);
+      showToast(msg, 'info');
       return;
     }
     setPushBusy(true);
     try {
-      const result = await subscribeBrowserToPush(status.vapidPublicKey);
+      const result = await subscribeBrowserToPush(status.vapidPublicKey, accessToken);
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        setPermStatus(Notification.permission);
+      }
       if (result.ok) {
         setPushActive(true);
+        setPushErrorHint(null);
         showToast('تم تفعيل الإشعارات الفورية على هذا الجهاز بنجاح', 'success');
         if (prefs.sound_enabled) playNotificationChime();
       } else {
-        showToast(result.error || 'تعذر تفعيل الإشعارات الفورية.', 'error');
+        const msg = result.error || 'تعذر تفعيل الإشعارات الفورية.';
+        setPushErrorHint(msg);
+        showToast(msg, 'error');
       }
     } finally {
       setPushBusy(false);
@@ -167,8 +184,9 @@ export function NotificationsCenter() {
   const handleDisablePush = async () => {
     setPushBusy(true);
     try {
-      await unsubscribeBrowserFromPush();
+      await unsubscribeBrowserFromPush(accessToken);
       setPushActive(false);
+      setPushErrorHint(null);
       showToast('تم إيقاف الإشعارات الفورية لهذا الجهاز', 'info');
     } finally {
       setPushBusy(false);
@@ -357,6 +375,14 @@ export function NotificationsCenter() {
               <span>تجربة</span>
             </button>
           </div>
+          {(pushErrorHint || permStatus === 'denied' || isIosNonStandaloneBrowser()) && !pushActive && (
+            <div className="w-full rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[10.5px] font-semibold leading-relaxed text-amber-900">
+              {pushErrorHint ||
+                (permStatus === 'denied'
+                  ? 'تم حظر إذن الإشعارات لهذا الموقع في متصفحك. اضغط أيقونة الإعدادات/القفل بجانب رابط zarkon.ly ثم اسمح بالإشعارات وأعد المحاولة.'
+                  : 'على iPhone/iPad: اضغط زر المشاركة ثم "إضافة إلى الشاشة الرئيسية" وافتح التطبيق لتفعيل الإشعارات الفورية.')}
+            </div>
+          )}
         </div>
 
         {/* Preferences Drawer */}

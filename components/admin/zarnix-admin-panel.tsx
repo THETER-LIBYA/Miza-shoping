@@ -3,10 +3,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
+  Activity,
   ArrowRight,
   Bell,
   CreditCard,
   FolderKanban,
+  Globe,
   History,
   Layers,
   LayoutDashboard,
@@ -55,6 +57,9 @@ import {
   AdminSettingsView,
 } from './admin-system-views';
 import { AdminSecurityView } from './admin-security-view';
+import { AdminAnalyticsView } from './admin-analytics-view';
+import { AdminSeoView } from './admin-seo-view';
+import { AdminBellPopover } from './admin-bell-popover';
 
 interface NavItem {
   id: AdminTab;
@@ -74,6 +79,7 @@ const NAV_GROUPS: { key: string; title: string }[] = [
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'dashboard', label: 'النظرة التنفيذية', icon: LayoutDashboard, group: 'core' },
+  { id: 'analytics', label: 'الزوار والتحليلات', icon: Activity, group: 'core' },
   { id: 'products', label: 'المنتجات', icon: Package, group: 'catalog' },
   { id: 'categories', label: 'التصنيفات', icon: Layers, group: 'catalog' },
   { id: 'banners', label: 'البنرات والمحتوى', icon: FolderKanban, group: 'catalog' },
@@ -83,7 +89,8 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'payments', label: 'مدفوعات MyPay', icon: CreditCard, group: 'ops', badgeKey: 'pendingDeposits' },
   { id: 'coupons', label: 'الكوبونات والعروض', icon: Tag, group: 'engage' },
   { id: 'reviews', label: 'التقييمات والدعم', icon: Star, group: 'engage', badgeKey: 'openTicketsCount' },
-  { id: 'notifications', label: 'الإشعارات الجماعية', icon: Bell, group: 'engage' },
+  { id: 'notifications', label: 'مركز الإشعارات', icon: Bell, group: 'engage' },
+  { id: 'seo', label: 'تحكم السيو (SEO)', icon: Globe, group: 'engage' },
   { id: 'security', label: 'الأمان والبصمة', icon: ShieldAlert, group: 'system' },
   { id: 'roles', label: 'الأدوار والصلاحيات', icon: ShieldCheck, group: 'system' },
   { id: 'audit', label: 'سجل التدقيق', icon: History, group: 'system' },
@@ -431,6 +438,12 @@ export function ZarnixAdminPanel() {
               </kbd>
             </button>
 
+            <AdminBellPopover
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              onNavigate={navigateTo}
+            />
+
             <button
               type="button"
               aria-label="تحديث البيانات"
@@ -506,6 +519,14 @@ export function ZarnixAdminPanel() {
               localProductsCount={products.length}
               localCategoriesCount={categories.length}
               localBannersCount={banners.length}
+            />
+          )}
+
+          {effectiveNav === 'analytics' && (
+            <AdminAnalyticsView
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              onNotify={handleNotify}
             />
           )}
 
@@ -590,6 +611,14 @@ export function ZarnixAdminPanel() {
 
           {effectiveNav === 'notifications' && (
             <AdminNotificationsView
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              onNotify={handleNotify}
+            />
+          )}
+
+          {effectiveNav === 'seo' && (
+            <AdminSeoView
               accessToken={accessToken}
               isStaffReady={isStaffReady}
               onNotify={handleNotify}

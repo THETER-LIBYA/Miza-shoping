@@ -2,6 +2,7 @@ import type { AppRole, DeliveryType, OrderStatus } from '@/types/zarnix';
 
 export type AdminTab =
   | 'dashboard'
+  | 'analytics'
   | 'products'
   | 'categories'
   | 'orders'
@@ -12,6 +13,7 @@ export type AdminTab =
   | 'banners'
   | 'reviews'
   | 'notifications'
+  | 'seo'
   | 'security'
   | 'roles'
   | 'audit'

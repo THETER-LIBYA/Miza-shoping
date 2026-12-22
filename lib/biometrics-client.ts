@@ -182,9 +182,14 @@ export async function verifyBiometricStepUp(
   }
 }
 
+function sanitizeClientVapidKey(raw: string): string {
+  return raw.trim().replace(/^["']+|["']+$/g, '').trim();
+}
+
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
-  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const clean = sanitizeClientVapidKey(base64String);
+  const padding = '='.repeat((4 - (clean.length % 4)) % 4);
+  const base64 = (clean + padding).replace(/-/g, '+').replace(/_/g, '/');
   const rawData = window.atob(base64);
   const buffer = new ArrayBuffer(rawData.length);
   const outputArray = new Uint8Array(buffer);
@@ -194,61 +199,181 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
+function areUint8ArraysEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+async function ensureServiceWorkerRegistration(): Promise<ServiceWorkerRegistration> {
+  const existing = await navigator.serviceWorker.getRegistration();
+  if (existing && (existing.active || existing.waiting || existing.installing)) {
+    return existing;
+  }
+  await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    window.setTimeout(() => reject(new Error('SW_TIMEOUT')), 8000);
+  });
+  return Promise.race([navigator.serviceWorker.ready, timeoutPromise]);
+}
+
+export function isIosNonStandaloneBrowser(): boolean {
+  if (typeof navigator === 'undefined' || typeof window === 'undefined') return false;
+  const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const isStandalone =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (navigator as unknown as { standalone?: boolean }).standalone === true;
+  return isIos && !isStandalone;
+}
+
 export async function subscribeBrowserToPush(
-  vapidPublicKey: string
+  vapidPublicKey: string,
+  accessToken?: string | null
 ): Promise<{ ok: boolean; error?: string }> {
-  if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) {
-    return { ok: false, error: 'متصفحك لا يدعم إشعارات الويب الفورية.' };
+  if (typeof window === 'undefined') {
+    return { ok: false, error: 'تعذر تفعيل الإشعارات خارج المتصفح.' };
+  }
+  if (!window.isSecureContext) {
+    return { ok: false, error: 'الإشعارات الفورية تتطلب فتح الموقع عبر رابط HTTPS آمن.' };
+  }
+  if (isIosNonStandaloneBrowser()) {
+    return {
+      ok: false,
+      error: 'على أجهزة iPhone/iPad: اضغط زر المشاركة ثم "إضافة إلى الشاشة الرئيسية" وافتح التطبيق لتفعيل الإشعارات.',
+    };
+  }
+  if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+    return { ok: false, error: 'متصفحك لا يدعم إشعارات الويب الفورية. جرّب Chrome أو Edge المحدّث.' };
+  }
+
+  let applicationServerKey: Uint8Array<ArrayBuffer>;
+  try {
+    applicationServerKey = urlBase64ToUint8Array(vapidPublicKey);
+    if (applicationServerKey.length !== 65) {
+      return {
+        ok: false,
+        error: 'مفتاح الإشعارات الفورية (VAPID) على الخادم غير صالح. يرجى التأكد من توليده بشكل صحيح.',
+      };
+    }
+  } catch {
+    return {
+      ok: false,
+      error: 'صيغة مفتاح الإشعارات الفورية (VAPID) غير صحيحة على الخادم.',
+    };
   }
 
   try {
-    const permission = await Notification.requestPermission();
-    if (permission !== 'granted') {
-      return { ok: false, error: 'تم رفض إذن الإشعارات من المتصفح.' };
+    if (Notification.permission === 'denied') {
+      return {
+        ok: false,
+        error: 'الإشعارات محظورة من إعدادات المتصفح لهذا الموقع. اضغط أيقونة القفل/الإعدادات بجانب الرابط واسمح بالإشعارات.',
+      };
     }
 
-    const registration = await navigator.serviceWorker.ready;
+    const permission =
+      Notification.permission === 'granted'
+        ? 'granted'
+        : await Notification.requestPermission();
+    if (permission !== 'granted') {
+      return { ok: false, error: 'تم رفض إذن الإشعارات. يمكنك السماح به من إعدادات المتصفح.' };
+    }
+
+    const registration = await ensureServiceWorkerRegistration();
+    if (!registration.pushManager) {
+      return { ok: false, error: 'خدمة PushManager غير متاحة في هذا المتصفح أو التصفح الخفي.' };
+    }
+
     let subscription = await registration.pushManager.getSubscription();
+    // If an old subscription exists with a rotated VAPID key, remove it before re-subscribing
+    if (subscription?.options?.applicationServerKey) {
+      const existingKey = new Uint8Array(subscription.options.applicationServerKey);
+      if (!areUint8ArraysEqual(existingKey, applicationServerKey)) {
+        await subscription.unsubscribe().catch(() => false);
+        subscription = null;
+      }
+    }
+
     if (!subscription) {
       subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+        applicationServerKey,
       });
     }
 
     const res = await fetch('/api/notifications/push/subscribe', {
       method: 'POST',
       credentials: 'include',
-      headers: CSRF_HEADERS,
+      headers: buildAuthHeaders(accessToken),
       body: JSON.stringify({
         subscription: subscription.toJSON(),
         deviceLabel: detectDeviceLabel(),
       }),
     });
-    const data = (await res.json()) as { ok?: boolean; error?: string };
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
     if (!res.ok || !data.ok) {
-      return { ok: false, error: data.error || 'تعذر حفظ اشتراك الإشعارات.' };
+      return { ok: false, error: data.error || 'تعذر حفظ اشتراك الإشعارات على الخادم.' };
     }
     return { ok: true };
-  } catch {
-    return { ok: false, error: 'تعذر تفعيل الإشعارات الفورية في هذه البيئة.' };
+  } catch (err: unknown) {
+    const errName =
+      err && typeof err === 'object' && 'name' in err
+        ? String((err as { name?: string }).name)
+        : '';
+    const errMsg = err instanceof Error ? err.message : '';
+
+    if (errMsg === 'SW_TIMEOUT') {
+      return { ok: false, error: 'استغرق تجهيز مشغّل الخدمة وقتاً طويلاً. حدّث الصفحة وحاول مجدداً.' };
+    }
+    if (errName === 'AbortError') {
+      return {
+        ok: false,
+        error: 'تعذر الاتصال بخدمة الإشعارات في المتصفح (تحقق من عدم تفعيل مانع الإعلانات أو VPN قوي أو التصفح الخفي).',
+      };
+    }
+    if (errName === 'InvalidAccessError') {
+      return {
+        ok: false,
+        error: 'مفتاح الإشعارات الفورية (VAPID) غير متوافق. تأكد من مطابقة المفتاح العام والخاص في إعدادات الخادم.',
+      };
+    }
+    if (errName === 'InvalidStateError') {
+      return {
+        ok: false,
+        error: 'يوجد اشتراك إشعارات قديم متعارض في المتصفح. امسح بيانات الموقع أو أعد المحاولة.',
+      };
+    }
+    if (errName === 'NotAllowedError') {
+      return {
+        ok: false,
+        error: 'تم منع الإشعارات من المتصفح أو النظام. فعّلها من إعدادات الموقع في المتصفح.',
+      };
+    }
+    if (errName === 'SecurityError') {
+      return {
+        ok: false,
+        error: 'المتصفح يمنع الإشعارات داخل نافذة مضمّنة أو اتصال غير آمن. افتح الموقع مباشرة عبر HTTPS.',
+      };
+    }
+    return { ok: false, error: 'تعذر تفعيل الإشعارات الفورية على هذا الجهاز. جرّب تحديث الصفحة وإعادة المحاولة.' };
   }
 }
 
-export async function unsubscribeBrowserFromPush(): Promise<{ ok: boolean }> {
+export async function unsubscribeBrowserFromPush(accessToken?: string | null): Promise<{ ok: boolean }> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
     return { ok: true };
   }
   try {
-    const registration = await navigator.serviceWorker.ready;
-    const subscription = await registration.pushManager.getSubscription();
+    const registration = await navigator.serviceWorker.getRegistration();
+    const subscription = await registration?.pushManager?.getSubscription();
     if (!subscription) return { ok: true };
     const endpoint = subscription.endpoint;
     await subscription.unsubscribe();
     await fetch('/api/notifications/push/subscribe', {
       method: 'DELETE',
       credentials: 'include',
-      headers: CSRF_HEADERS,
+      headers: buildAuthHeaders(accessToken),
       body: JSON.stringify({ endpoint }),
     });
     return { ok: true };

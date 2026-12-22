@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { INITIAL_PRODUCTS } from '@/lib/catalog-data';
 import { getSiteUrl, toAbsoluteUrl } from '@/lib/seo';
+import { loadSeoSettings } from '@/lib/seo-settings';
 import { getSupabasePublicServerClient } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
@@ -16,6 +17,7 @@ interface SitemapProductRow {
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const siteUrl = getSiteUrl();
   const now = new Date();
+  const seo = await loadSeoSettings();
 
   let productRows: SitemapProductRow[] = [];
   const supabase = getSupabasePublicServerClient();
@@ -63,7 +65,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     url: `${siteUrl}/products/${p.slug}`,
     lastModified: p.updated_at ? new Date(p.updated_at) : now,
     changeFrequency: 'weekly',
-    priority: 0.8,
+    priority: seo.sitemap_product_priority,
     ...(p.thumbnail_url ? { images: [toAbsoluteUrl(p.thumbnail_url)] } : {}),
   }));
 

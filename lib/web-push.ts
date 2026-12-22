@@ -4,23 +4,38 @@ import { isSafeRelativeOrHttpUrl } from '@/lib/security/guards';
 
 let vapidInitialized = false;
 
+export function sanitizeVapidValue(raw?: string | null): string {
+  if (!raw) return '';
+  return raw.trim().replace(/^["']+|["']+$/g, '').trim();
+}
+
+export function getCleanVapidConfig(): {
+  publicKey: string;
+  privateKey: string;
+  subject: string;
+} {
+  return {
+    publicKey: sanitizeVapidValue(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY),
+    privateKey: sanitizeVapidValue(process.env.VAPID_PRIVATE_KEY),
+    subject: sanitizeVapidValue(process.env.VAPID_SUBJECT),
+  };
+}
+
 export function isWebPushConfigured(): boolean {
-  return Boolean(
-    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY &&
-      process.env.VAPID_PRIVATE_KEY &&
-      process.env.VAPID_SUBJECT
-  );
+  const { publicKey, privateKey, subject } = getCleanVapidConfig();
+  return Boolean(publicKey && privateKey && subject);
 }
 
 function ensureVapid(): boolean {
-  if (!isWebPushConfigured()) return false;
+  const { publicKey, privateKey, subject } = getCleanVapidConfig();
+  if (!publicKey || !privateKey || !subject) return false;
   if (!vapidInitialized) {
-    webpush.setVapidDetails(
-      process.env.VAPID_SUBJECT!,
-      process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!,
-      process.env.VAPID_PRIVATE_KEY!
-    );
-    vapidInitialized = true;
+    try {
+      webpush.setVapidDetails(subject, publicKey, privateKey);
+      vapidInitialized = true;
+    } catch {
+      return false;
+    }
   }
   return true;
 }
