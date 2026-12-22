@@ -1,14 +1,33 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Fingerprint, KeyRound, Loader2, ShieldAlert, Smartphone, X } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  Fingerprint,
+  KeyRound,
+  Loader2,
+  Mail,
+  ShieldAlert,
+  Smartphone,
+  UserRound,
+  X,
+} from 'lucide-react';
 import { useStore } from '@/context/store-context';
 import { ZarnixLogo } from '@/components/brand/zarnix-logo';
 import { loginWithBiometricPasskey } from '@/lib/biometrics-client';
 
 export function AuthModal() {
-  const { authModalOpen, setAuthModalOpen, applySession, showToast, status } = useStore();
-  const [step, setStep] = useState<'phone' | 'otp'>('phone');
+  const {
+    authModalOpen,
+    setAuthModalOpen,
+    applySession,
+    refreshUserData,
+    accessToken,
+    showToast,
+    status,
+  } = useStore();
+  const [step, setStep] = useState<'phone' | 'otp' | 'profile'>('phone');
   const [phoneInput, setPhoneInput] = useState('');
   const [normalizedPhone, setNormalizedPhone] = useState('');
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
@@ -16,7 +35,15 @@ export function AuthModal() {
   const [loading, setLoading] = useState(false);
   const [bioLoading, setBioLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Optional post-registration profile fields
+  const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+
   const inputsRef = useRef<Array<HTMLInputElement | null>>([]);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -30,6 +57,11 @@ export function AuthModal() {
 
   const resetAndClose = () => {
     setErrorMsg(null);
+    setStep('phone');
+    setOtpDigits(['', '', '', '', '', '']);
+    setFullName('');
+    setEmail('');
+    setSessionToken(null);
     setAuthModalOpen(false);
   };
 
@@ -126,17 +158,34 @@ export function AuthModal() {
       const data = (await res.json()) as {
         ok?: boolean;
         access_token?: string;
-        user?: { id: string };
+        is_new_user?: boolean;
+        needs_profile_completion?: boolean;
+        user?: { id: string; phone?: string; full_name?: string; email?: string };
         error?: string;
       };
       if (!res.ok || !data.access_token) {
         setErrorMsg(data.error || 'رمز التحقق غير صحيح أو منتهي الصلاحية.');
         return;
       }
-      await applySession(data.access_token, data.user?.id);
+
+      const sessionResult = await applySession(data.access_token, data.user?.id);
+      const shouldAskProfile = Boolean(
+        data.is_new_user || data.needs_profile_completion || sessionResult.profileIncomplete
+      );
+
+      if (shouldAskProfile) {
+        setSessionToken(data.access_token);
+        setNormalizedPhone(data.user?.phone || sessionResult.user?.phone || normalizedPhone || phoneInput);
+        setFullName(data.user?.full_name || '');
+        setEmail(data.user?.email || sessionResult.user?.email || '');
+        setOtpDigits(['', '', '', '', '', '']);
+        setErrorMsg(null);
+        setStep('profile');
+        window.setTimeout(() => nameInputRef.current?.focus(), 140);
+        return;
+      }
+
       showToast('مرحباً بك في MIZA - ميزا شوب', 'success');
-      setStep('phone');
-      setOtpDigits(['', '', '', '', '', '']);
       resetAndClose();
     } catch {
       setErrorMsg('حدث خطأ أثناء التحقق من الرمز.');
@@ -154,12 +203,79 @@ export function AuthModal() {
         setErrorMsg(result.error || 'تعذر تسجيل الدخول بالبصمة.');
         return;
       }
-      await applySession(result.accessToken);
+      const sessionResult = await applySession(result.accessToken);
+      if (sessionResult.profileIncomplete) {
+        setSessionToken(result.accessToken);
+        setNormalizedPhone(sessionResult.user?.phone || phoneInput);
+        setFullName('');
+        setEmail(sessionResult.user?.email || '');
+        setErrorMsg(null);
+        setStep('profile');
+        window.setTimeout(() => nameInputRef.current?.focus(), 140);
+        return;
+      }
       showToast('تم تسجيل الدخول بالبصمة بنجاح', 'success');
       resetAndClose();
     } finally {
       setBioLoading(false);
     }
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = fullName.trim();
+    const trimmedEmail = email.trim();
+
+    if (!trimmedName && !trimmedEmail) {
+      showToast('مرحباً بك في MIZA - ميزا شوب', 'success');
+      resetAndClose();
+      return;
+    }
+
+    setErrorMsg(null);
+    setProfileSaving(true);
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'ZarnixStore',
+      };
+      const bearer = sessionToken || accessToken;
+      if (bearer) {
+        headers.Authorization = `Bearer ${bearer}`;
+      }
+
+      const payload: { full_name?: string; email?: string } = {};
+      if (trimmedName) payload.full_name = trimmedName;
+      if (trimmedEmail) payload.email = trimmedEmail;
+
+      const res = await fetch('/api/auth/profile', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setErrorMsg(data.error || 'تعذر حفظ بياناتك حالياً. يمكنك المتابعة وإضافتها لاحقاً.');
+        return;
+      }
+
+      await refreshUserData();
+      showToast('تم حفظ بياناتك بنجاح، مرحباً بك في ميزا شوب', 'success');
+      resetAndClose();
+    } catch {
+      setErrorMsg('حدث خطأ في الاتصال بالخادم. يمكنك تخطي هذه الخطوة الآن.');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const handleSkipProfile = () => {
+    showToast('مرحباً بك في MIZA - ميزا شوب', 'success');
+    resetAndClose();
   };
 
   return (
@@ -178,13 +294,14 @@ export function AuthModal() {
           <button
             type="button"
             onClick={resetAndClose}
+            aria-label="إغلاق"
             className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F4F0FC] text-[#656583] hover:text-[#17183F]"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {!status.resalaConfigured && (
+        {step !== 'profile' && !status.resalaConfigured && (
           <div className="mb-4 flex items-start gap-2.5 rounded-2xl bg-[#FEF3C7]/90 border border-[#F59E0B]/30 p-3 text-xs text-[#78350F]">
             <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-[#D97706]" />
             <p className="leading-relaxed">
@@ -252,7 +369,7 @@ export function AuthModal() {
               <span>الدخول بالبصمة (Passkey)</span>
             </button>
           </form>
-        ) : (
+        ) : step === 'otp' ? (
           <form onSubmit={handleVerifyOtp} className="space-y-4">
             <button
               type="button"
@@ -324,6 +441,88 @@ export function AuthModal() {
                 {cooldown > 0
                   ? `إعادة إرسال الرمز بعد ${cooldown} ثانية`
                   : 'إعادة إرسال الرمز الآن'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={handleSaveProfile} className="space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#E5F8F1] text-[#0E7A58]">
+                <CheckCircle2 className="h-6 w-6" />
+              </div>
+              <div>
+                <h2 className="text-lg font-black text-[#17183F]">أكمل بياناتك (اختياري)</h2>
+                <p className="mt-1 text-xs leading-relaxed text-[#656583]">
+                  تم تفعيل حسابك بنجاح! إضافة اسمك وبريدك الإلكتروني ليست إجبارية، لكنها تساعد على
+                  ظهور بياناتك الصحيحة في الطلبات والفواتير وعند تسليم مشترياتك.
+                </p>
+              </div>
+            </div>
+
+            {normalizedPhone && (
+              <div className="flex items-center justify-between rounded-2xl bg-[#EFEAFE]/70 px-3.5 py-2.5 text-xs">
+                <span className="font-bold text-[#4F20C7]">رقم الهاتف الموثّق</span>
+                <span dir="ltr" className="font-black text-[#17183F] tabular-nums">
+                  {normalizedPhone}
+                </span>
+              </div>
+            )}
+
+            <label className="block space-y-1.5 text-xs font-bold text-[#656583]">
+              <span>الاسم الكامل (اختياري)</span>
+              <div className="flex items-center gap-2 rounded-2xl border border-[#702BE8]/20 bg-white px-3.5 py-2.5 focus-within:border-[#702BE8] focus-within:ring-2 focus-within:ring-[#702BE8]/15">
+                <UserRound className="h-4 w-4 text-[#702BE8] shrink-0" />
+                <input
+                  ref={nameInputRef}
+                  type="text"
+                  maxLength={100}
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="مثال: محمد علي سالم"
+                  className="w-full bg-transparent text-sm font-bold text-[#17183F] outline-none placeholder:text-[#A4A4BD]"
+                />
+              </div>
+            </label>
+
+            <label className="block space-y-1.5 text-xs font-bold text-[#656583]">
+              <span>البريد الإلكتروني (اختياري)</span>
+              <div className="flex items-center gap-2 rounded-2xl border border-[#702BE8]/20 bg-white px-3.5 py-2.5 focus-within:border-[#702BE8] focus-within:ring-2 focus-within:ring-[#702BE8]/15">
+                <Mail className="h-4 w-4 text-[#702BE8] shrink-0" />
+                <input
+                  type="email"
+                  dir="ltr"
+                  maxLength={160}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@example.com"
+                  className="w-full bg-transparent text-sm font-bold text-[#17183F] outline-none placeholder:text-[#A4A4BD] text-left"
+                />
+              </div>
+            </label>
+
+            {errorMsg && (
+              <p className="rounded-xl bg-[#FEE2E2] px-3 py-2.5 text-xs font-bold text-[#B91C1C]">
+                {errorMsg}
+              </p>
+            )}
+
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="submit"
+                disabled={profileSaving}
+                className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl z-btn-primary text-sm font-extrabold text-white transition active:scale-[0.98] disabled:opacity-60"
+              >
+                {profileSaving && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>حفظ والمتابعة</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={profileSaving}
+                onClick={handleSkipProfile}
+                className="flex min-h-[44px] w-full items-center justify-center rounded-2xl border border-[#702BE8]/20 bg-white text-xs font-extrabold text-[#656583] transition hover:bg-[#F7F4FE] hover:text-[#17183F] disabled:opacity-60"
+              >
+                تخطي الآن، سأكملها لاحقاً
               </button>
             </div>
           </form>

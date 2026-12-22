@@ -244,6 +244,7 @@ export interface UserProfile {
   phone: string;
   email?: string;
   roles: AppRole[];
+  profile_incomplete?: boolean;
 }
 
 export type AppTab = 'home' | 'categories' | 'cart' | 'favorites' | 'account';

@@ -25,14 +25,16 @@ interface TicketRow {
 }
 
 export function EditProfilePanel() {
-  const { user, refreshUserData, setAuthModalOpen, showToast, status } = useStore();
-  const [fullName, setFullName] = useState(user?.full_name ?? '');
+  const { user, accessToken, refreshUserData, setAuthModalOpen, showToast, status } = useStore();
+  const [fullName, setFullName] = useState(
+    user?.profile_incomplete ? '' : (user?.full_name ?? '')
+  );
   const [email, setEmail] = useState(user?.email ?? '');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
-      setFullName(user?.full_name ?? '');
+      setFullName(user?.profile_incomplete ? '' : (user?.full_name ?? ''));
       setEmail(user?.email ?? '');
     }, 0);
     return () => window.clearTimeout(t);
@@ -55,23 +57,37 @@ export function EditProfilePanel() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const supabase = getSupabaseBrowserClient();
-    if (!supabase || !status.supabaseConfigured) {
+    if (!status.supabaseConfigured) {
       showToast('تحديث البيانات يتطلب ربط قاعدة البيانات Supabase أولاً.', 'error');
       return;
     }
     setSaving(true);
     try {
-      const { error } = await supabase
-        .from('profiles')
-        .update({ full_name: fullName.trim(), email: email.trim() || null })
-        .eq('id', user.id);
-      if (error) {
-        showToast(error.message || 'تعذر حفظ البيانات حالياً.', 'error');
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'ZarnixStore',
+      };
+      if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
+      }
+      const res = await fetch('/api/auth/profile', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
+          full_name: fullName.trim(),
+          email: email.trim(),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        showToast(data.error || 'تعذر حفظ البيانات حالياً.', 'error');
         return;
       }
       await refreshUserData();
       showToast('تم حفظ بياناتك بنجاح', 'success');
+    } catch {
+      showToast('حدث خطأ في الاتصال بالخادم.', 'error');
     } finally {
       setSaving(false);
     }
@@ -79,18 +95,25 @@ export function EditProfilePanel() {
 
   return (
     <form onSubmit={handleSave} className="z-glass-card rounded-[24px] p-5 space-y-4">
-      <h2 className="text-lg font-black text-[#17183F] flex items-center gap-2">
-        <UserCheck className="h-5 w-5 text-[#702BE8]" />
-        <span>تعديل البيانات الشخصية</span>
-      </h2>
+      <div className="space-y-1">
+        <h2 className="text-lg font-black text-[#17183F] flex items-center gap-2">
+          <UserCheck className="h-5 w-5 text-[#702BE8]" />
+          <span>تعديل البيانات الشخصية</span>
+        </h2>
+        <p className="text-xs text-[#656583]">
+          جميع البيانات التالية اختيارية، ولكن يُفضّل إضافتها لتظهر بياناتك الصحيحة في الطلبات
+          والفواتير.
+        </p>
+      </div>
       <label className="block text-xs font-bold text-[#656583]">
-        الاسم الكامل
+        الاسم الكامل (اختياري)
         <input
           type="text"
-          required
+          maxLength={100}
           value={fullName}
           onChange={(e) => setFullName(e.target.value)}
-          className="mt-1.5 w-full rounded-2xl border border-[#702BE8]/20 bg-white px-4 py-3 text-sm font-bold text-[#17183F] outline-none focus:border-[#702BE8]"
+          placeholder="مثال: محمد علي سالم"
+          className="mt-1.5 w-full rounded-2xl border border-[#702BE8]/20 bg-white px-4 py-3 text-sm font-bold text-[#17183F] outline-none placeholder:text-[#A4A4BD] focus:border-[#702BE8]"
         />
       </label>
       <label className="block text-xs font-bold text-[#656583]">
@@ -108,10 +131,11 @@ export function EditProfilePanel() {
         <input
           type="email"
           dir="ltr"
+          maxLength={160}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="name@example.com"
-          className="mt-1.5 w-full rounded-2xl border border-[#702BE8]/20 bg-white px-4 py-3 text-sm font-bold text-[#17183F] outline-none focus:border-[#702BE8]"
+          className="mt-1.5 w-full rounded-2xl border border-[#702BE8]/20 bg-white px-4 py-3 text-sm font-bold text-[#17183F] outline-none placeholder:text-[#A4A4BD] focus:border-[#702BE8]"
         />
       </label>
       <button

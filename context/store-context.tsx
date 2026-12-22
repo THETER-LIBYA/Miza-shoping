@@ -82,7 +82,10 @@ interface StoreContextValue {
   unreadNotifications: number;
   authModalOpen: boolean;
   setAuthModalOpen: (open: boolean) => void;
-  applySession: (accessToken: string, userId?: string) => Promise<void>;
+  applySession: (
+    accessToken: string,
+    userId?: string
+  ) => Promise<{ user: UserProfile | null; profileIncomplete: boolean }>;
   signOut: () => Promise<void>;
   refreshUserData: () => Promise<void>;
   markNotificationRead: (id: string) => Promise<void>;
@@ -152,106 +155,124 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       .catch(() => {});
   }, []);
 
-  const loadUserRecords = useCallback(async (uid: string, tokenOverride?: string | null) => {
-    if (tokenOverride) {
-      setBrowserAccessToken(tokenOverride);
-    }
-
-    const headers: Record<string, string> = {
-      'X-Requested-With': 'ZarnixStore',
-    };
-    if (tokenOverride) {
-      headers.Authorization = `Bearer ${tokenOverride}`;
-    }
-
-    try {
-      const res = await fetch('/api/auth/me', {
-        credentials: 'include',
-        headers,
-      });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          user?: UserProfile;
-          wallet?: WalletAccount | null;
-          ledger?: WalletLedgerEntry[];
-          orders?: Order[];
-          notifications?: NotificationItem[];
-        };
-        if (data.user) {
-          setUser(data.user);
-        }
-        if (data.wallet !== undefined) setWallet(data.wallet);
-        if (Array.isArray(data.ledger)) setLedger(data.ledger);
-        if (Array.isArray(data.orders)) setOrders(data.orders);
-        if (Array.isArray(data.notifications)) setNotifications(data.notifications);
-        return;
+  const loadUserRecords = useCallback(
+    async (
+      uid: string,
+      tokenOverride?: string | null
+    ): Promise<{ user: UserProfile | null; profileIncomplete: boolean }> => {
+      if (tokenOverride) {
+        setBrowserAccessToken(tokenOverride);
       }
-    } catch {
-      // Fallback below using authenticated browser client
-    }
 
-    const supabase = getSupabaseBrowserClient();
-    if (!supabase) return;
+      const headers: Record<string, string> = {
+        'X-Requested-With': 'ZarnixStore',
+      };
+      if (tokenOverride) {
+        headers.Authorization = `Bearer ${tokenOverride}`;
+      }
 
-    const [profileRes, rolesRes, walletRes, ledgerRes, ordersRes, notifRes] =
-      await Promise.all([
-        supabase.from('profiles').select('id, full_name, phone, email').eq('id', uid).maybeSingle(),
-        supabase.from('user_roles').select('role').eq('user_id', uid),
-        supabase.from('wallet_accounts').select('*').eq('user_id', uid).maybeSingle(),
-        supabase
-          .from('wallet_ledger')
-          .select('*')
-          .eq('user_id', uid)
-          .order('created_at', { ascending: false })
-          .limit(40),
-        supabase
-          .from('orders')
-          .select('*, order_items(*)')
-          .eq('user_id', uid)
-          .order('created_at', { ascending: false })
-          .limit(30),
-        supabase
-          .from('notifications')
-          .select('*')
-          .eq('user_id', uid)
-          .order('created_at', { ascending: false })
-          .limit(30),
-      ]);
+      try {
+        const res = await fetch('/api/auth/me', {
+          credentials: 'include',
+          headers,
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            user?: UserProfile;
+            wallet?: WalletAccount | null;
+            ledger?: WalletLedgerEntry[];
+            orders?: Order[];
+            notifications?: NotificationItem[];
+          };
+          if (data.user) {
+            setUser(data.user);
+          }
+          if (data.wallet !== undefined) setWallet(data.wallet);
+          if (Array.isArray(data.ledger)) setLedger(data.ledger);
+          if (Array.isArray(data.orders)) setOrders(data.orders);
+          if (Array.isArray(data.notifications)) setNotifications(data.notifications);
+          return {
+            user: data.user ?? null,
+            profileIncomplete: Boolean(data.user?.profile_incomplete),
+          };
+        }
+      } catch {
+        // Fallback below using authenticated browser client
+      }
 
-    if (profileRes.data) {
-      const cleanEmail =
-        profileRes.data.email && !profileRes.data.email.endsWith('@phone.miza.local')
-          ? profileRes.data.email
-          : undefined;
-      setUser({
-        id: profileRes.data.id,
-        full_name: profileRes.data.full_name || 'عميل ميزا شوب',
-        phone: profileRes.data.phone || '',
-        email: cleanEmail,
-        roles: (rolesRes.data ?? []).map((r) => r.role),
-      });
-    }
-    if (walletRes.data) {
-      setWallet({
-        id: walletRes.data.id,
-        user_id: walletRes.data.user_id,
-        currency: 'LYD',
-        balance: Number(walletRes.data.balance ?? 0),
-        total_deposited: Number(walletRes.data.total_deposited ?? 0),
-        total_spent: Number(walletRes.data.total_spent ?? 0),
-      });
-    }
-    if (ledgerRes.data) setLedger(ledgerRes.data as WalletLedgerEntry[]);
-    if (ordersRes.data) {
-      setOrders(
-        ordersRes.data.map((o) => ({
-          ...o,
-          items: (o as unknown as { order_items: Order['items'] }).order_items ?? [],
-        })) as Order[]
-      );
-    }
-    if (notifRes.data) setNotifications(notifRes.data as NotificationItem[]);
-  }, []);
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return { user: null, profileIncomplete: false };
+
+      const [profileRes, rolesRes, walletRes, ledgerRes, ordersRes, notifRes] =
+        await Promise.all([
+          supabase.from('profiles').select('id, full_name, phone, email').eq('id', uid).maybeSingle(),
+          supabase.from('user_roles').select('role').eq('user_id', uid),
+          supabase.from('wallet_accounts').select('*').eq('user_id', uid).maybeSingle(),
+          supabase
+            .from('wallet_ledger')
+            .select('*')
+            .eq('user_id', uid)
+            .order('created_at', { ascending: false })
+            .limit(40),
+          supabase
+            .from('orders')
+            .select('*, order_items(*)')
+            .eq('user_id', uid)
+            .order('created_at', { ascending: false })
+            .limit(30),
+          supabase
+            .from('notifications')
+            .select('*')
+            .eq('user_id', uid)
+            .order('created_at', { ascending: false })
+            .limit(30),
+        ]);
+
+      let resolvedUser: UserProfile | null = null;
+      if (profileRes.data) {
+        const cleanEmail =
+          profileRes.data.email && !profileRes.data.email.endsWith('@phone.miza.local')
+            ? profileRes.data.email
+            : undefined;
+        const rawName = profileRes.data.full_name?.trim() || '';
+        const profileIncomplete = !rawName || rawName === 'عميل ميزا شوب';
+        resolvedUser = {
+          id: profileRes.data.id,
+          full_name: profileIncomplete ? 'عميل ميزا شوب' : rawName,
+          phone: profileRes.data.phone || '',
+          email: cleanEmail,
+          roles: (rolesRes.data ?? []).map((r) => r.role),
+          profile_incomplete: profileIncomplete,
+        };
+        setUser(resolvedUser);
+      }
+      if (walletRes.data) {
+        setWallet({
+          id: walletRes.data.id,
+          user_id: walletRes.data.user_id,
+          currency: 'LYD',
+          balance: Number(walletRes.data.balance ?? 0),
+          total_deposited: Number(walletRes.data.total_deposited ?? 0),
+          total_spent: Number(walletRes.data.total_spent ?? 0),
+        });
+      }
+      if (ledgerRes.data) setLedger(ledgerRes.data as WalletLedgerEntry[]);
+      if (ordersRes.data) {
+        setOrders(
+          ordersRes.data.map((o) => ({
+            ...o,
+            items: (o as unknown as { order_items: Order['items'] }).order_items ?? [],
+          })) as Order[]
+        );
+      }
+      if (notifRes.data) setNotifications(notifRes.data as NotificationItem[]);
+      return {
+        user: resolvedUser,
+        profileIncomplete: Boolean(resolvedUser?.profile_incomplete),
+      };
+    },
+    []
+  );
 
   const fetchCatalogRows = useCallback(async () => {
     const supabase = getSupabaseBrowserClient();
@@ -373,12 +394,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [user?.id, loadUserRecords, showToast]);
 
   const applySession = useCallback(
-    async (newAccessToken: string, userId?: string) => {
+    async (
+      newAccessToken: string,
+      userId?: string
+    ): Promise<{ user: UserProfile | null; profileIncomplete: boolean }> => {
       setBrowserAccessToken(newAccessToken);
       setAccessToken(newAccessToken);
       if (userId) {
-        await loadUserRecords(userId, newAccessToken);
-        return;
+        return await loadUserRecords(userId, newAccessToken);
       }
       const res = await fetch('/api/auth/session', {
         credentials: 'include',
@@ -391,9 +414,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           user?: { id: string };
         };
         if (data.authenticated && data.user?.id) {
-          await loadUserRecords(data.user.id, data.access_token || newAccessToken);
+          return await loadUserRecords(data.user.id, data.access_token || newAccessToken);
         }
       }
+      return { user: null, profileIncomplete: false };
     },
     [loadUserRecords]
   );

@@ -85,13 +85,17 @@ export async function GET(req: NextRequest) {
         ? email
         : undefined;
 
+  const rawFullName = profile.full_name?.trim() || '';
+  const profileIncomplete = !rawFullName || rawFullName === 'عميل ميزا شوب';
+
   return NextResponse.json({
     user: {
       id: userId,
-      full_name: profile.full_name?.trim() || 'عميل ميزا شوب',
+      full_name: profileIncomplete ? 'عميل ميزا شوب' : rawFullName,
       phone: displayPhone,
       email: displayEmail,
       roles: (rolesRes.data ?? []).map((r) => r.role),
+      profile_incomplete: profileIncomplete,
     },
     wallet: walletData
       ? {

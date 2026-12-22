@@ -299,6 +299,23 @@ export function CartTab() {
           </span>
         </div>
 
+        {user?.profile_incomplete && (
+          <button
+            type="button"
+            onClick={() => {
+              setAccountSection('profile');
+              setActiveTab('account');
+            }}
+            className="w-full rounded-2xl border border-[#702BE8]/20 bg-[#F7F3FF] px-3.5 py-2.5 text-right text-[11px] leading-relaxed text-[#4F20C7] transition hover:bg-[#EFEAFE]"
+          >
+            <strong className="font-extrabold">بيانات حسابك غير مكتملة (اختياري):</strong>{' '}
+            <span className="text-[#656583]">
+              أضف اسمك وبريدك ليظهرا بشكل صحيح في الطلب —
+            </span>{' '}
+            <span className="underline font-extrabold">إضافة الآن</span>
+          </button>
+        )}
+
         {checkoutError && (
           <p className="rounded-xl bg-[#FEE2E2] px-3 py-2.5 text-xs font-bold text-[#B91C1C]">
             {checkoutError}

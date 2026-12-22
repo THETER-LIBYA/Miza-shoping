@@ -256,6 +256,25 @@ export function AccountTab() {
         )}
       </div>
 
+      {/* Subtle non-blocking profile completion prompt */}
+      {user?.profile_incomplete && (
+        <button
+          type="button"
+          onClick={() => setAccountSection('profile')}
+          className="w-full flex items-center justify-between gap-3 rounded-[22px] border border-[#702BE8]/20 bg-[#F7F3FF] px-4 py-3 text-right transition hover:bg-[#EFEAFE]"
+        >
+          <span className="min-w-0">
+            <span className="block text-xs font-extrabold text-[#4F20C7]">
+              أكمل بياناتك الشخصية (اختياري)
+            </span>
+            <span className="block text-[11px] text-[#656583] mt-0.5">
+              أضف اسمك وبريدك الإلكتروني لتظهر بياناتك الصحيحة في الطلبات والفواتير.
+            </span>
+          </span>
+          <ChevronLeft className="h-4 w-4 shrink-0 text-[#702BE8]" />
+        </button>
+      )}
+
       {/* Quick Wallet Strip */}
       <button
         type="button"

@@ -30,7 +30,7 @@ async function resolveOrCreatePhoneUser(
   supabaseAdmin: SupabaseClient,
   normalizedPhone: string
 ): Promise<
-  | { ok: true; user: User; email: string }
+  | { ok: true; user: User; email: string; isNewUser: boolean }
   | { ok: false; status: number; error: string; code?: string }
 > {
   const phoneDigits = normalizedPhone.replace(/\D/g, '');
@@ -69,7 +69,7 @@ async function resolveOrCreatePhoneUser(
         }
         email = updated.user.email;
       }
-      return { ok: true, user: existingAuth.user, email };
+      return { ok: true, user: existingAuth.user, email, isNewUser: false };
     }
   }
 
@@ -83,7 +83,12 @@ async function resolveOrCreatePhoneUser(
   });
 
   if (!createErr && created.user) {
-    return { ok: true, user: created.user, email: created.user.email || syntheticEmail };
+    return {
+      ok: true,
+      user: created.user,
+      email: created.user.email || syntheticEmail,
+      isNewUser: true,
+    };
   }
 
   // 3) Fallback lookup if auth user already existed before profiles synced
@@ -137,7 +142,7 @@ async function resolveOrCreatePhoneUser(
     email = updated.user.email;
   }
 
-  return { ok: true, user: matchedUser, email };
+  return { ok: true, user: matchedUser, email, isNewUser: false };
 }
 
 export async function POST(req: NextRequest) {
@@ -237,6 +242,19 @@ export async function POST(req: NextRequest) {
     })
     .eq('id', sessionData.user.id);
 
+  const { data: profileRow } = await supabaseAdmin
+    .from('profiles')
+    .select('full_name, email')
+    .eq('id', sessionData.user.id)
+    .maybeSingle();
+
+  const rawFullName = profileRow?.full_name?.trim() || '';
+  const profileIncomplete = !rawFullName || rawFullName === 'عميل ميزا شوب';
+  const cleanEmail =
+    profileRow?.email && !profileRow.email.endsWith('@phone.miza.local')
+      ? profileRow.email
+      : undefined;
+
   await logSecurityEvent(supabaseAdmin, req, {
     user_id: sessionData.user.id,
     event_type: 'otp_login_success',
@@ -247,7 +265,14 @@ export async function POST(req: NextRequest) {
     ok: true,
     access_token: sessionData.session.access_token,
     expires_at: sessionData.session.expires_at,
-    user: { id: sessionData.user.id, phone: normalizedPhone },
+    is_new_user: accountResult.isNewUser,
+    needs_profile_completion: profileIncomplete,
+    user: {
+      id: sessionData.user.id,
+      phone: normalizedPhone,
+      full_name: profileIncomplete ? '' : rawFullName,
+      email: cleanEmail,
+    },
   });
   attachSessionCookies(res, {
     access_token: sessionData.session.access_token,
