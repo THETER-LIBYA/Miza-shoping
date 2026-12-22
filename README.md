@@ -42,18 +42,19 @@
 
 ---
 
-## 3. إعداد رسائل التحقق (Resala SMS OTP)
+## 3. إعداد رسائل التحقق (Resala SMS OTP — مباشر بدون Edge Functions)
 
-1. في لوحة **Resala**، اعتمد قالب SMS يحتوي متغير الرمز (`$1` افتراضياً).
-2. أضف الأسرار التالية في بيئة الخادم (وSupabase Edge Functions Secrets عند نشرها):
-   - `RESALA_API_BASE_URL` (`https://dev.resala.ly/api/v1`)
-   - `RESALA_API_KEY`
-   - `RESALA_SMS_TEMPLATE_ID`
-   - `RESALA_SENDER_NAME` (اختياري — يُمرّر في معامل الرابط `sender` بحالة الأحرف المطابقة)
-   - `RESALA_OTP_VAR` (اختياري — الافتراضي `$1`)
-   - `SEND_SMS_HOOK_SECRET` (من إعدادات Send SMS Hook في Supabase)
-3. في **Supabase Auth → Hooks → Send SMS Hook**: فعّل الـ Hook واربطه بعنوان `/api/auth/...` أو دالة `resala-send-sms-hook` بنفس سر التوقيع `SEND_SMS_HOOK_SECRET`.
-4. يعتمد الإرسال على نقطة `POST /messages/send-template?sms_template_id=...` مع مصفوفة `records` لضمان تطابق الرمز مع Supabase Auth.
+يتصل المتجر بخادم **Resala** مباشرة من Next.js على Vercel دون الحاجة إلى **Supabase Edge Functions** أو **Send SMS Hook**:
+
+1. أضف المتغيرات التالية في Vercel (أو `.env.local`):
+   - `RESALA_API_KEY` *(مطلوب)* — من لوحة Resala → الربط البرمجي API.
+   - `RESALA_SENDER_NAME` *(اختياري)* — اسم المرسل المسجّل في حسابك (حساس لحالة الأحرف).
+   - `RESALA_SERVICE_NAME` *(اختياري)* — اسم التطبيق في نص رسالة `/pins` (الافتراضي `MIZA`).
+   - `RESALA_API_BASE_URL` *(اختياري)* — الافتراضي `https://dev.resala.ly/api/v1`.
+2. **وضع الإرسال التلقائي:**
+   - عند ترك `RESALA_SMS_TEMPLATE_ID` فارغاً → يستخدم الخادم نقطة `POST /pins` مباشرةً (يكفي `RESALA_API_KEY` فقط!).
+   - عند تعيين `RESALA_SMS_TEMPLATE_ID` (واختيارياً `RESALA_OTP_VAR`، الافتراضي `$1`) → يستخدم الخادم نقطة `POST /messages/send-template` بقالبك المعتمد.
+3. تُحفظ رموز التحقق مؤقتاً لمدة 5 دقائق بصيغة مجزّأة (HMAC-SHA256) داخل جدول `auth_challenges` وتُستهلك مرة واحدة فقط، ثم تُصدر جلسة Supabase Auth حقيقية تعمل مع المحفظة والطلبات والبصمة (Passkeys).
 
 ---
 

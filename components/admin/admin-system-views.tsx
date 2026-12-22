@@ -591,7 +591,7 @@ export function AdminSettingsView({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {[
           { name: 'Supabase PostgreSQL & Auth', ok: status.supabaseConfigured, desc: 'قاعدة البيانات والمصادقة والتخزين' },
-          { name: 'Resala Send SMS Hook', ok: status.resalaConfigured, desc: 'رسائل التحقق OTP الرسمية' },
+          { name: 'Resala SMS API (مباشر)', ok: status.resalaConfigured, desc: 'رسائل التحقق OTP مباشرة من الخادم' },
           { name: 'MyPay Gateway & Webhook', ok: status.mypayConfigured, desc: `${status.enabledPaymentMethods.length} وسائل دفع مفعلة` },
         ].map((srv) => (
           <div key={srv.name} className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2">

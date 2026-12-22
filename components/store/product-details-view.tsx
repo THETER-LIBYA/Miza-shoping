@@ -190,27 +190,27 @@ export function ProductDetailsView({ product }: { product: Product }) {
 
   return (
     <div className="min-h-dvh pb-28">
-      {/* 1. Top Details Header matching Reference Image 1 */}
-      <header className="sticky top-0 z-30 bg-[#F4F0FC]/82 backdrop-blur-lg border-b border-white/60 pt-safe">
-        <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-2.5">
+      {/* 1. Top Details Header with balanced breathing room */}
+      <header className="sticky top-0 z-30 bg-[#F4F0FC]/88 backdrop-blur-xl border-b border-[#702BE8]/10 pt-safe">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2.5 px-3 sm:px-4 py-2.5">
           <Link
             href="/"
             aria-label="العودة"
-            className="flex h-11 w-11 items-center justify-center rounded-full bg-white/95 text-[#17183F] shadow-sm border border-[#702BE8]/12 transition active:scale-95"
+            className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-full bg-white/95 text-[#17183F] shadow-sm border border-[#702BE8]/12 transition active:scale-95"
           >
-            <ArrowRight className="h-5 w-5" />
+            <ArrowRight className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
           </Link>
 
-          <Link href="/" className="shrink-0">
-            <ZarnixLogo size="sm" />
+          <Link href="/" className="flex min-w-0 flex-1 items-center justify-center px-1">
+            <ZarnixLogo size="sm" showTagline hideTaglineOnMobile />
           </Link>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               aria-label="مشاركة"
               onClick={handleShare}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/95 text-[#17183F] shadow-sm border border-[#702BE8]/12 transition active:scale-95"
+              className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white/95 text-[#17183F] shadow-sm border border-[#702BE8]/12 transition active:scale-95"
             >
               <Share2 className="h-4 w-4" />
             </button>
@@ -218,7 +218,7 @@ export function ProductDetailsView({ product }: { product: Product }) {
               type="button"
               aria-label="إضافة للمفضلة"
               onClick={() => toggleFavorite(product.id)}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/95 text-[#17183F] shadow-sm border border-[#702BE8]/12 transition active:scale-95"
+              className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white/95 text-[#17183F] shadow-sm border border-[#702BE8]/12 transition active:scale-95"
             >
               <Heart
                 className={`h-4 w-4 ${fav ? 'fill-[#E04868] text-[#E04868]' : ''}`}
@@ -228,78 +228,73 @@ export function ProductDetailsView({ product }: { product: Product }) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl space-y-4 px-4 pt-3">
-        {/* 2. Hero Product Showcase matching Reference Image 1 */}
-        <section className="relative overflow-hidden rounded-[28px] border border-white/90 shadow-[0_20px_44px_-18px_rgba(79,32,199,0.28)] bg-gradient-to-br from-[#F4F0FC] via-[#E5EAFF] to-[#DCEBFF]">
-          <div className="grid grid-cols-1 md:grid-cols-12 items-stretch">
-            {/* Visual Showcase Side */}
-            <div className="relative md:col-span-7 min-h-[230px] sm:min-h-[290px] overflow-hidden">
-              <img
-                src={mediaList[activeMediaIdx]?.url || product.thumbnail_url}
-                alt={product.title_ar}
-                referrerPolicy="no-referrer"
-                onClick={() => setLightboxUrl(mediaList[activeMediaIdx]?.url || product.thumbnail_url)}
-                className="h-full w-full object-cover cursor-zoom-in"
-              />
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#F4F0FC]/60 via-transparent to-transparent md:bg-gradient-to-l md:from-[#F4F0FC] md:via-[#F4F0FC]/25 md:to-transparent" />
+      <main className="mx-auto max-w-4xl space-y-3.5 px-3 sm:px-4 pt-2.5">
+        {/* 2. Luminous Full-Bleed Split Hero matching original Product Details reference */}
+        <section className="relative overflow-hidden rounded-[26px] border border-white/90 shadow-[0_20px_44px_-18px_rgba(79,32,199,0.28)] min-h-[268px] sm:min-h-[310px] bg-gradient-to-br from-[#EDE8FD] via-[#DFE8FF] to-[#D4E4FF]">
+          <img
+            src={mediaList[activeMediaIdx]?.url || product.thumbnail_url}
+            alt={product.title_ar}
+            referrerPolicy="no-referrer"
+            onClick={() => setLightboxUrl(mediaList[activeMediaIdx]?.url || product.thumbnail_url)}
+            className="absolute inset-0 h-full w-full object-cover object-left cursor-zoom-in"
+          />
+          {/* Smooth RTL directional scrim keeps right typography crisp while 3D showcase shines on left */}
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-l from-[#F7F3FE]/95 via-[#F4F0FC]/76 via-50% to-[#F4F0FC]/10 to-80%" />
+
+          <div className="relative z-10 flex min-h-[268px] sm:min-h-[310px] flex-col justify-center p-4 sm:p-7 max-w-[68%] sm:max-w-[54%]">
+            <div className="flex flex-wrap items-center gap-1.5 mb-2">
+              {product.badge_label_ar && (
+                <span className="inline-flex items-center rounded-full bg-gradient-to-l from-[#702BE8] to-[#984DFF] px-2.5 py-0.5 text-[10px] font-bold text-white shadow-md">
+                  {product.badge_label_ar}
+                </span>
+              )}
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${deliveryMeta.badgeClass}`}>
+                {deliveryMeta.short_ar}
+              </span>
             </div>
 
-            {/* Text, Rating & Price Side */}
-            <div className="relative md:col-span-5 flex flex-col justify-center p-5 md:p-6 bg-gradient-to-t from-white/95 via-[#F6F2FE]/92 to-[#F4F0FC]/80">
-              <div className="flex flex-wrap items-center gap-2 mb-2">
-                {product.badge_label_ar && (
-                  <span className="inline-flex items-center rounded-full bg-gradient-to-l from-[#702BE8] to-[#984DFF] px-3 py-1 text-[11px] font-bold text-white shadow-md">
-                    {product.badge_label_ar}
+            <h1 className="text-[22px] sm:text-[30px] font-black leading-[1.16] text-[#17183F]">
+              {product.title_ar}
+            </h1>
+            <p className="text-[12.5px] sm:text-sm font-extrabold text-[#4F20C7] mt-0.5">
+              {product.subtitle_ar}
+            </p>
+            <p className="mt-1.5 text-[11px] sm:text-xs font-semibold leading-relaxed text-[#4E4E70] line-clamp-2 sm:line-clamp-3">
+              {product.short_description_ar}
+            </p>
+
+            {/* Honest Rating Display */}
+            <div className="mt-2.5 flex items-center gap-1.5 text-[11px]">
+              <Star className="h-3.5 w-3.5 fill-[#FFBD35] text-[#FFBD35]" />
+              {product.reviews_count > 0 ? (
+                <span className="font-extrabold text-[#17183F] tabular-nums">
+                  {product.rating_avg.toFixed(1)}{' '}
+                  <span className="font-medium text-[#656583]">
+                    ({product.reviews_count} تقييم موثق)
                   </span>
-                )}
-                <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${deliveryMeta.badgeClass}`}>
-                  {deliveryMeta.short_ar}
                 </span>
-              </div>
-
-              <h1 className="text-[28px] font-black leading-tight text-[#17183F]">
-                {product.title_ar}
-              </h1>
-              <p className="text-sm font-extrabold text-[#4F20C7] mt-0.5">
-                {product.subtitle_ar}
-              </p>
-              <p className="mt-2 text-xs leading-relaxed text-[#656583]">
-                {product.short_description_ar}
-              </p>
-
-              {/* Honest Rating Display */}
-              <div className="mt-3 flex items-center gap-1.5 text-xs">
-                <Star className="h-4 w-4 fill-[#FFBD35] text-[#FFBD35]" />
-                {product.reviews_count > 0 ? (
-                  <span className="font-extrabold text-[#17183F] tabular-nums">
-                    {product.rating_avg.toFixed(1)}{' '}
-                    <span className="font-medium text-[#656583]">
-                      ({product.reviews_count} تقييم موثق)
-                    </span>
-                  </span>
-                ) : (
-                  <span className="font-semibold text-[#656583]">
-                    لا توجد تقييمات موثقة بعد
-                  </span>
-                )}
-              </div>
-
-              {/* Price Pill matching Reference Image 1 */}
-              <div className="mt-4 flex flex-wrap items-center gap-2.5">
-                <span className="inline-flex items-center rounded-full bg-gradient-to-l from-[#5B24DC] to-[#8F4BFF] px-5 py-2 text-xl font-black text-white shadow-lg shadow-[#702BE8]/35 tabular-nums">
-                  {formatLYD(product.price_lyd)}
+              ) : (
+                <span className="font-semibold text-[#5E5E7E]">
+                  لا توجد تقييمات موثقة بعد
                 </span>
-                {product.original_price_lyd && product.original_price_lyd > product.price_lyd && (
-                  <span className="text-sm font-bold text-[#8A8AA6] line-through tabular-nums">
-                    {formatLYD(product.original_price_lyd)}
-                  </span>
-                )}
-                {discount > 0 && (
-                  <span className="rounded-full bg-[#FFBD35] px-3 py-1 text-[11px] font-black text-[#17183F] shadow-sm">
-                    خصم {discount}%
-                  </span>
-                )}
-              </div>
+              )}
+            </div>
+
+            {/* Bold Price Pill matching Reference Image 1 */}
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center rounded-full bg-gradient-to-l from-[#5B24DC] to-[#8F4BFF] px-4 py-1.5 text-[17px] sm:text-xl font-black text-white shadow-lg shadow-[#702BE8]/35 tabular-nums">
+                {formatLYD(product.price_lyd)}
+              </span>
+              {product.original_price_lyd && product.original_price_lyd > product.price_lyd && (
+                <span className="text-xs font-bold text-[#6E6E8E] line-through tabular-nums">
+                  {formatLYD(product.original_price_lyd)}
+                </span>
+              )}
+              {discount > 0 && (
+                <span className="rounded-full bg-[#FFBD35] px-2.5 py-0.5 text-[10px] font-black text-[#17183F] shadow-sm">
+                  خصم {discount}%
+                </span>
+              )}
             </div>
           </div>
         </section>

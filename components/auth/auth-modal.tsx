@@ -188,9 +188,8 @@ export function AuthModal() {
           <div className="mb-4 flex items-start gap-2.5 rounded-2xl bg-[#FEF3C7]/90 border border-[#F59E0B]/30 p-3 text-xs text-[#78350F]">
             <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-[#D97706]" />
             <p className="leading-relaxed">
-              يتطلب إرسال رمز التحقق الفعلي ربط <strong>Supabase Send SMS Hook</strong> مع{' '}
-              <strong>قالب Resala المعتمد</strong> (RESALA_API_KEY, RESALA_SMS_TEMPLATE_ID,
-              SEND_SMS_HOOK_SECRET). لن يتم محاكاة أي تسجيل دخول وهمي.
+              يتطلب إرسال رمز التحقق الفعلي إضافة <strong>RESALA_API_KEY</strong> في متغيرات البيئة
+              على الخادم (واختيارياً اسم المرسل أو معرّف القالب). لن يتم محاكاة أي تسجيل دخول وهمي.
             </p>
           </div>
         )}

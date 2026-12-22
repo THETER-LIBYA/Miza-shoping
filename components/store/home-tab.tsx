@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, ChevronRight, ShoppingBag } from 'lucide-react';
+import Link from 'next/link';
+import { ArrowLeft, Building2, ChevronRight, ShoppingBag } from 'lucide-react';
 import { useStore } from '@/context/store-context';
+import { ZARKON_COMPANY } from '@/lib/company';
 import { ProductCard } from './product-card';
 import { ClayIconBox } from '@/components/ui/clay-icon';
 import { PWAInstallButton } from '@/components/pwa/pwa-install-button';
@@ -54,64 +56,64 @@ export function HomeTab() {
 
   return (
     <div className="space-y-4 pb-6">
-      {/* 1. Hero Banner Carousel matching Reference Image 2 */}
+      {/* 1. Full-bleed luminous Hero Banner matching original storefront reference */}
       {activeSlide && (
-        <section className="px-4">
-          <div className="relative overflow-hidden rounded-[26px] border border-white/80 shadow-[0_18px_40px_-16px_rgba(79,32,199,0.28)] min-h-[210px] sm:min-h-[260px] bg-gradient-to-br from-[#F4F0FC] via-[#E8EDFF] to-[#DCEBFF]">
+        <section className="px-0 sm:px-4">
+          <div className="relative overflow-hidden rounded-b-[28px] sm:rounded-[28px] border-b sm:border border-white/80 shadow-[0_18px_40px_-18px_rgba(79,32,199,0.3)] min-h-[218px] sm:min-h-[270px] bg-gradient-to-br from-[#EDE8FD] via-[#DFE8FF] to-[#D4E4FF]">
             <img
               src={activeSlide.image_url}
               alt={activeSlide.title_ar}
               referrerPolicy="no-referrer"
               className="absolute inset-0 h-full w-full object-cover object-left"
             />
-            {/* Measured light scrim on right side for high-contrast RTL Arabic typography */}
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-l from-[#F6F2FE]/95 via-[#F4F0FC]/82 to-[#F4F0FC]/15 sm:via-[#F4F0FC]/70" />
+            {/* Delicate right-side scrim keeps Arabic text razor sharp while keeping 3D laptop & icons vivid */}
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-l from-[#F7F3FE]/92 via-[#F4F0FC]/60 via-45% to-transparent to-72%" />
 
-            <div className="relative z-10 flex min-h-[210px] sm:min-h-[260px] flex-col justify-center p-5 sm:p-8 max-w-[68%] sm:max-w-[54%]">
+            <div className="relative z-10 flex min-h-[218px] sm:min-h-[270px] flex-col justify-center px-4 py-5 pb-9 sm:p-8 sm:pb-10 max-w-[62%] sm:max-w-[52%]">
               {activeSlide.kicker_ar && (
-                <span className="mb-2 inline-flex w-fit items-center rounded-full bg-gradient-to-l from-[#702BE8] to-[#984DFF] px-3 py-1 text-[11px] font-bold text-white shadow-md shadow-[#702BE8]/25">
+                <span className="mb-2 inline-flex w-fit items-center rounded-full bg-gradient-to-l from-[#6F2BE8] to-[#984DFF] px-3 py-1 text-[10.5px] font-bold text-white shadow-md shadow-[#702BE8]/30">
                   {activeSlide.kicker_ar}
                 </span>
               )}
-              <h1 className="text-[22px] sm:text-[32px] font-black leading-[1.18] text-[#17183F] text-balance">
+              <h1 className="text-[21px] sm:text-[32px] font-black leading-[1.16] text-[#17183F] text-balance drop-shadow-[0_1px_0_rgba(255,255,255,0.6)]">
                 {activeSlide.title_ar}
               </h1>
               {activeSlide.subtitle_ar && (
-                <p className="mt-1.5 text-[12px] sm:text-[14px] font-semibold leading-relaxed text-[#4E4E70]">
+                <p className="mt-1.5 text-[11px] sm:text-[13.5px] font-bold leading-snug text-[#46466B]">
                   {activeSlide.subtitle_ar}
                 </p>
               )}
               <button
                 type="button"
                 onClick={() => handleBannerAction(activeSlide.cta_href)}
-                className="mt-3.5 inline-flex min-h-[42px] w-fit items-center gap-2 rounded-full z-btn-primary px-5 py-2 text-[13px] font-extrabold text-white transition active:scale-95"
+                className="mt-3.5 inline-flex min-h-[40px] w-fit items-center gap-2 rounded-full z-btn-primary px-4 sm:px-5 py-2 text-[12px] sm:text-[13px] font-extrabold text-white transition active:scale-95"
               >
                 <span className="whitespace-nowrap">{activeSlide.cta_label_ar || 'تصفح المتجر'}</span>
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#17183F]/80">
-                  <ArrowLeft className="h-3.5 w-3.5 text-white" />
+                <span className="flex h-5 w-5 sm:h-6 sm:w-6 items-center justify-center rounded-full bg-[#17183F]/85">
+                  <ArrowLeft className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-white" />
                 </span>
               </button>
             </div>
-          </div>
 
-          {/* Carousel Indicators */}
-          {heroSlides.length > 1 && (
-            <div className="mt-2.5 flex items-center justify-center gap-1.5">
-              {heroSlides.map((s, idx) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  aria-label={`شريحة ${idx + 1}`}
-                  onClick={() => setSlideIdx(idx)}
-                  className={`h-2 rounded-full transition-all ${
-                    idx === slideIdx % heroSlides.length
-                      ? 'w-6 bg-[#702BE8]'
-                      : 'w-2 bg-[#CFC8EA] hover:bg-[#9D8CE0]'
-                  }`}
-                />
-              ))}
-            </div>
-          )}
+            {/* Carousel Indicators inside bottom edge like reference */}
+            {heroSlides.length > 1 && (
+              <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5">
+                {heroSlides.map((s, idx) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    aria-label={`شريحة ${idx + 1}`}
+                    onClick={() => setSlideIdx(idx)}
+                    className={`h-2 rounded-full transition-all ${
+                      idx === slideIdx % heroSlides.length
+                        ? 'w-6 bg-[#702BE8] shadow-sm'
+                        : 'w-2 bg-white/85 ring-1 ring-[#702BE8]/25 hover:bg-white'
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
         </section>
       )}
 
@@ -120,9 +122,9 @@ export function HomeTab() {
         <PWAInstallButton />
       </div>
 
-      {/* 2. Horizontal Categories Row matching Reference 3D clay tiles */}
-      <section className="px-4">
-        <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1 snap-x">
+      {/* 2. Compact glossy Category Tiles — 5 to 6 visible across mobile */}
+      <section className="px-3 sm:px-4">
+        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1 snap-x">
           {categories.map((cat) => (
             <button
               key={cat.id}
@@ -132,15 +134,15 @@ export function HomeTab() {
                 setSelectedDeliveryFilter(null);
                 setActiveTab('categories');
               }}
-              className="z-category-tile snap-start flex w-[84px] sm:w-[104px] shrink-0 flex-col items-center rounded-[20px] px-2 py-3 text-center transition active:scale-95 hover:-translate-y-0.5"
+              className="z-category-tile snap-start flex w-[72px] sm:w-[98px] shrink-0 flex-col items-center rounded-[18px] px-1.5 py-2.5 text-center transition active:scale-95 hover:-translate-y-0.5"
             >
               <ClayIconBox
                 name={cat.icon_key}
                 from={cat.color_from}
                 to={cat.color_to}
-                size="md"
+                size="sm"
               />
-              <span className="mt-2 text-[11px] font-extrabold leading-tight text-[#17183F] line-clamp-2 min-h-[2em]">
+              <span className="mt-1.5 text-[10px] sm:text-[11px] font-extrabold leading-[1.2] text-[#17183F] line-clamp-2 min-h-[2em]">
                 {cat.name_ar}
               </span>
             </button>
@@ -148,11 +150,11 @@ export function HomeTab() {
         </div>
       </section>
 
-      {/* 3. Latest Products Header + 2-Column Rich Grid */}
-      <section className="px-4 pt-1">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-[19px] sm:text-[22px] font-black text-[#17183F] flex items-center gap-2">
-            <span className="inline-block h-5 w-1.5 rounded-full bg-[#702BE8]" />
+      {/* 3. Latest Products Header + 2-Column Rich Glass Grid */}
+      <section className="px-3 sm:px-4 pt-1">
+        <div className="mb-2.5 flex items-center justify-between">
+          <h2 className="text-[18px] sm:text-[22px] font-black text-[#17183F] flex items-center gap-2">
+            <span className="inline-block h-5 w-1 rounded-full bg-[#702BE8]" />
             <span>أحدث المنتجات</span>
           </h2>
           <button
@@ -162,26 +164,25 @@ export function HomeTab() {
               setSelectedDeliveryFilter(null);
               setActiveTab('categories');
             }}
-            className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-3.5 py-2 text-xs font-extrabold text-[#17183F] shadow-sm border border-[#702BE8]/15 transition active:scale-95 hover:text-[#702BE8]"
+            className="inline-flex items-center gap-1.5 rounded-full bg-white/95 px-3.5 py-1.5 text-[11.5px] font-extrabold text-[#17183F] shadow-sm border border-[#702BE8]/15 transition active:scale-95 hover:text-[#702BE8]"
           >
             <span>عرض الكل</span>
             <ArrowLeft className="h-3.5 w-3.5" />
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3">
           {catalogLoading
             ? [1, 2, 3, 4].map((n) => (
                 <div
                   key={n}
-                  className="z-glass-card rounded-[22px] p-2.5 space-y-2.5 animate-pulse"
+                  className="z-glass-card rounded-[22px] overflow-hidden animate-pulse"
                 >
-                  <div className="aspect-[4/3] w-full rounded-[16px] bg-[#E8E0F7]" />
-                  <div className="h-3.5 w-3/4 rounded-full bg-[#E8E0F7]" />
-                  <div className="h-3 w-1/2 rounded-full bg-[#EFEAFE]" />
-                  <div className="flex items-center justify-between pt-1">
-                    <div className="h-5 w-14 rounded-full bg-[#E8E0F7]" />
-                    <div className="h-8 w-20 rounded-xl bg-[#EFEAFE]" />
+                  <div className="aspect-[16/11] w-full bg-[#E8E0F7]" />
+                  <div className="p-2.5 space-y-2">
+                    <div className="h-3.5 w-3/4 rounded-full bg-[#E8E0F7]" />
+                    <div className="h-3 w-1/2 rounded-full bg-[#EFEAFE]" />
+                    <div className="h-8 w-full rounded-full bg-[#EFEAFE]" />
                   </div>
                 </div>
               ))
@@ -191,31 +192,31 @@ export function HomeTab() {
         </div>
       </section>
 
-      {/* 4. Mid Promo Rocket Banner matching Reference */}
+      {/* 4. Luminous Mid Promo Rocket Banner matching Reference */}
       {promoBanner && (
-        <section className="px-4 pt-1">
-          <div className="relative overflow-hidden rounded-[24px] shadow-[0_14px_30px_-14px_rgba(57,153,245,0.45)] min-h-[116px] sm:min-h-[140px]">
+        <section className="px-3 sm:px-4 pt-1">
+          <div className="relative overflow-hidden rounded-[24px] shadow-[0_14px_30px_-14px_rgba(57,153,245,0.5)] min-h-[112px] sm:min-h-[138px]">
             <img
               src={promoBanner.image_url}
               alt={promoBanner.title_ar}
               referrerPolicy="no-referrer"
               className="absolute inset-0 h-full w-full object-cover object-left"
             />
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-l from-[#3D4FE0]/88 via-[#5D72EC]/65 to-transparent" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-l from-[#2E4BE2]/76 via-[#4B74F2]/44 to-transparent" />
 
-            <div className="relative z-10 flex min-h-[116px] sm:min-h-[140px] items-center justify-between gap-3 p-4 sm:p-6">
-              <div className="max-w-[66%]">
-                <h3 className="text-[17px] sm:text-[22px] font-black text-white leading-tight drop-shadow-sm">
+            <div className="relative z-10 flex min-h-[112px] sm:min-h-[138px] items-center justify-between gap-3 p-4 sm:p-6">
+              <div className="max-w-[64%]">
+                <h3 className="text-[16px] sm:text-[22px] font-black text-white leading-tight drop-shadow-sm">
                   {promoBanner.title_ar}
                 </h3>
-                <p className="mt-1 text-[11px] sm:text-[13px] font-semibold text-white/90">
+                <p className="mt-1 text-[11px] sm:text-[13px] font-semibold text-white/95">
                   {promoBanner.subtitle_ar}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => handleBannerAction(promoBanner.cta_href)}
-                className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-extrabold text-[#17183F] shadow-lg transition active:scale-95 hover:bg-[#F4F0FC]"
+                className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full bg-white px-3.5 sm:px-4 py-1.5 text-[11.5px] sm:text-xs font-extrabold text-[#17183F] shadow-lg transition active:scale-95 hover:bg-[#F4F0FC]"
               >
                 <span className="whitespace-nowrap">{promoBanner.cta_label_ar || 'اكتشف المزيد'}</span>
                 <ChevronRight className="h-3.5 w-3.5 rotate-180 text-[#702BE8]" />
@@ -274,6 +275,42 @@ export function HomeTab() {
               </p>
             </div>
           ))}
+        </div>
+      </section>
+
+      {/* 6. ZARKON Parent Company Trust Banner */}
+      <section className="px-4 pt-1">
+        <div className="flex flex-col justify-between gap-4 rounded-[24px] bg-[#17183F] p-5 text-white sm:flex-row sm:items-center sm:p-6">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#C6B2FF]">
+              <Building2 className="h-4 w-4 shrink-0" />
+              <span>تطوير وتشغيل {ZARKON_COMPANY.brandEn}</span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">تأسست {ZARKON_COMPANY.foundedYear}</span>
+            </div>
+            <h2 className="text-lg font-black leading-snug sm:text-xl">
+              {ZARKON_COMPANY.nameAr}
+            </h2>
+            <p className="text-xs leading-relaxed text-white/75">
+              {ZARKON_COMPANY.addressAr} — حلول جاهزة عبر ميزا شوب وتطوير مخصّص للمنصات والتطبيقات
+              والمنظومات.
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+            <Link
+              href="/zarkon"
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-white px-4 py-2 text-xs font-extrabold text-[#17183F] transition hover:bg-[#EFEAFE] whitespace-nowrap"
+            >
+              <span>تعرف على الشركة</span>
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </Link>
+            <Link
+              href="/zarkon#contact"
+              className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-white/25 px-4 py-2 text-xs font-extrabold text-white transition hover:bg-white/10 whitespace-nowrap"
+            >
+              اطلب مشروعاً مخصّصاً
+            </Link>
+          </div>
         </div>
       </section>
 
