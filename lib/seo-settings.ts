@@ -156,12 +156,12 @@ export async function loadSeoSettings(
   try {
     const { data, error } = await client
       .from('app_settings')
-      .select('setting_value, updated_at')
-      .eq('setting_key', SEO_SETTINGS_KEY)
+      .select('value, updated_at')
+      .eq('key', SEO_SETTINGS_KEY)
       .maybeSingle();
 
     if (error || !data) return { ...DEFAULT_SEO_SETTINGS };
-    return normalizeSeoSettings(data.setting_value, data.updated_at ?? null);
+    return normalizeSeoSettings(data.value, data.updated_at ?? null);
   } catch {
     return { ...DEFAULT_SEO_SETTINGS };
   }

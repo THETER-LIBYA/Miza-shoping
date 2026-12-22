@@ -250,12 +250,12 @@ export async function PATCH(req: NextRequest) {
 
   const { error } = await auth.supabase.from('app_settings').upsert(
     {
-      setting_key: SEO_SETTINGS_KEY,
-      setting_value: storedValue,
+      key: SEO_SETTINGS_KEY,
+      value: storedValue,
       updated_by: auth.userId,
       updated_at: new Date().toISOString(),
     },
-    { onConflict: 'setting_key' }
+    { onConflict: 'key' }
   );
 
   if (error) {
