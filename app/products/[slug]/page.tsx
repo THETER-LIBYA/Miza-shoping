@@ -106,6 +106,33 @@ export async function generateMetadata({
   };
 }
 
+const getRelatedProducts = cache(async (currentProduct: Product): Promise<Product[]> => {
+  const supabase = getSupabasePublicServerClient();
+  if (supabase) {
+    try {
+      const { data } = await supabase
+        .from('products')
+        .select('id, slug, category_id, title_ar, subtitle_ar, short_description_ar, delivery_type, price_lyd, original_price_lyd, thumbnail_url, is_unique_asset, is_sold, is_published')
+        .eq('is_published', true)
+        .eq('is_archived', false)
+        .neq('id', currentProduct.id)
+        .order('sales_count', { ascending: false })
+        .limit(6);
+
+      if (data && data.length > 0) {
+        const mapped = data as Product[];
+        const sameCategory = mapped.filter((p) => p.category_id && p.category_id === currentProduct.category_id);
+        const others = mapped.filter((p) => !sameCategory.some((sc) => sc.id === p.id));
+        return [...sameCategory, ...others].slice(0, 3);
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+
+  return INITIAL_PRODUCTS.filter((p) => p.slug !== currentProduct.slug && p.is_published).slice(0, 3);
+});
+
 export default async function ProductPage({
   params,
 }: {
@@ -118,6 +145,7 @@ export default async function ProductPage({
     notFound();
   }
 
+  const relatedProducts = await getRelatedProducts(product);
   const productLd = buildProductJsonLd(product);
   const breadcrumbLd = buildBreadcrumbJsonLd([
     { name: 'الرئيسية — MIZA ميزا شوب', path: '/' },
@@ -134,7 +162,7 @@ export default async function ProductPage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumbLd) }}
       />
-      <ProductDetailsView product={product} />
+      <ProductDetailsView product={product} relatedProducts={relatedProducts} />
       <AuthModal />
     </>
   );
