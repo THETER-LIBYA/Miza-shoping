@@ -15,14 +15,12 @@ import {
   Clock,
   ExternalLink,
   FileText,
-  Gift,
   Heart,
   Image as ImageIcon,
   Loader2,
   Maximize2,
   Play,
   Send,
-  Settings,
   Share2,
   ShieldCheck,
   ShoppingCart,
@@ -64,13 +62,16 @@ function isDirectVideoFile(url: string): boolean {
 function getSpecIconKey(label: string): string {
   const lower = label.toLowerCase();
   if (lower.includes('front') || lower.includes('واجهة') || lower.includes('تصميم')) return 'code';
-  if (lower.includes('back') || lower.includes('خادم') || lower.includes('api')) return 'cpu';
-  if (lower.includes('data') || lower.includes('قاعدة') || lower.includes('sql')) return 'database';
+  if (lower.includes('ذكاء') || lower.includes('ai') || lower.includes('gemini')) return 'cpu';
+  if (lower.includes('data') || lower.includes('قاعدة') || lower.includes('بيانات') || lower.includes('sql')) return 'database';
+  if (lower.includes('back') || lower.includes('خادم') || lower.includes('خلفية') || lower.includes('api')) return 'cpu';
   if (lower.includes('host') || lower.includes('استضافة') || lower.includes('سحاب')) return 'cloud';
-  if (lower.includes('دفع') || lower.includes('محفظة') || lower.includes('عملة') || lower.includes('ربح') || lower.includes('pay')) return 'credit-card';
-  if (lower.includes('حماي') || lower.includes('أمان') || lower.includes('secur')) return 'shield';
-  if (lower.includes('موبايل') || lower.includes('تطبيق') || lower.includes('توافق') || lower.includes('mobile')) return 'smartphone';
+  if (lower.includes('دفع') || lower.includes('رسائل') || lower.includes('محفظة') || lower.includes('عملة') || lower.includes('ربح') || lower.includes('pay')) return 'credit-card';
   if (lower.includes('لغ') || lower.includes('لغة') || lower.includes('lang')) return 'globe';
+  if (lower.includes('أجهز') || lower.includes('جهاز') || lower.includes('طباع') || lower.includes('باركود')) return 'server';
+  if (lower.includes('اختبار') || lower.includes('نشر') || lower.includes('deploy')) return 'rocket';
+  if (lower.includes('حماي') || lower.includes('أمان') || lower.includes('secur')) return 'shield';
+  if (lower.includes('موبايل') || lower.includes('تطبيق') || lower.includes('توافق') || lower.includes('pwa') || lower.includes('mobile')) return 'smartphone';
   if (lower.includes('لوحة') || lower.includes('تحكم') || lower.includes('إدارة')) return 'layout';
   if (lower.includes('فيديو') || lower.includes('مشغل') || lower.includes('بث')) return 'zap';
   if (lower.includes('مشروع') || lower.includes('نوع')) return 'briefcase';
@@ -856,80 +857,77 @@ export function ProductDetailsView({
           </div>
         </section>
 
-        {/* 6. Two-Column Split Cards: "ماذا الذي ستحصل عليه؟" + "المواصفات التقنية" (EXACT match!) */}
+        {/* 6. Split Cards: "ماذا الذي ستحصل عليه؟" + "المواصفات التقنية" (full-width stacked on mobile, side-by-side on desktop) */}
         {(product.deliverables.length > 0 || product.specs.length > 0) && (
-          <section className="px-3 sm:px-4 grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 items-stretch">
+          <section className="px-3 sm:px-4 grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4 items-stretch">
             {/* Deliverables Card (Right in RTL) */}
             {product.deliverables.length > 0 && (
-              <div className="z-glass-card rounded-[22px] sm:rounded-[26px] p-4 flex flex-col justify-between gap-3">
-                <div className="space-y-3">
-                  <div className="flex items-center gap-2">
-                    <Gift className="h-4 w-4 shrink-0 text-[#5B24DC]" />
-                    <h2 className="text-[14px] sm:text-[15px] font-black text-[#17183F] leading-tight">
+              <div className="z-glass-card rounded-[24px] sm:rounded-[26px] p-4 sm:p-5 flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <ClayIconBox name="gift" from="#702BE8" to="#479AF6" size="sm" />
+                    <h2 className="text-[15px] sm:text-[16px] font-black text-[#17183F] leading-tight">
                       ماذا الذي ستحصل عليه؟
                     </h2>
                   </div>
-
-                  <div className="flex items-center gap-3">
-                    <ul className="flex-1 space-y-2.5">
-                      {product.deliverables.map((d) => (
-                        <li
-                          key={d.id}
-                          className="flex items-start gap-2 text-[12.5px] font-extrabold text-[#17183F] leading-relaxed"
-                        >
-                          <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#7B35F0] to-[#5B24DC] text-white shadow-sm">
-                            <Check className="h-2.5 w-2.5 stroke-[3]" />
-                          </span>
-                          <span className="min-w-0 break-words">{d.label_ar}</span>
-                        </li>
-                      ))}
-                    </ul>
-
-                    <div className="hidden md:flex shrink-0 items-center justify-center pl-1">
-                      <ClayIconBox name="code" from="#702BE8" to="#479AF6" size="lg" />
-                    </div>
-                  </div>
                 </div>
+
+                <ul className="divide-y divide-[#702BE8]/8">
+                  {product.deliverables.map((d) => (
+                    <li
+                      key={d.id}
+                      className="flex items-start gap-2.5 py-2.5 first:pt-1 last:pb-0 text-[13px] font-extrabold text-[#17183F] leading-[1.65]"
+                    >
+                      <span className="mt-1 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#7B35F0] to-[#5B24DC] text-white shadow-sm">
+                        <Check className="h-3 w-3 stroke-[3]" />
+                      </span>
+                      <span dir="auto" className="min-w-0 flex-1 break-words text-right">
+                        {d.label_ar}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
 
-            {/* Technical Specs Card (Left in RTL) */}
+            {/* Technical Specs Card (Left in RTL) — clean 2-line rows for crystal-clear Arabic + English reading */}
             {product.specs.length > 0 && (
-              <div className="z-glass-card rounded-[22px] sm:rounded-[26px] p-4 flex flex-col justify-between gap-3">
-                <div className="space-y-3">
-                  <div className="flex items-center gap-2">
-                    <Settings className="h-4 w-4 shrink-0 text-[#5B24DC]" />
-                    <h2 className="text-[14px] sm:text-[15px] font-black text-[#17183F] leading-tight">
+              <div className="z-glass-card rounded-[24px] sm:rounded-[26px] p-4 sm:p-5 flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <ClayIconBox name="server" from="#4F20C7" to="#3999F5" size="sm" />
+                    <h2 className="text-[15px] sm:text-[16px] font-black text-[#17183F] leading-tight">
                       المواصفات التقنية
                     </h2>
                   </div>
-
-                  <div className="flex items-center gap-3">
-                    <ul className="flex-1 min-w-0 space-y-2.5">
-                      {product.specs.map((spec) => (
-                        <li
-                          key={spec.id}
-                          className="flex items-start gap-2 text-[12px] sm:text-[12.5px] font-bold text-[#17183F] leading-relaxed"
-                        >
-                          <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#EFEAFE] text-[#5B24DC]">
-                            <DynamicIcon
-                              name={getSpecIconKey(spec.spec_label)}
-                              className="h-3 w-3"
-                            />
-                          </span>
-                          <span className="min-w-0 flex-1 whitespace-normal break-words">
-                            <span className="text-[#5E5E82]">{spec.spec_label}: </span>
-                            <span className="font-extrabold text-[#17183F]">{spec.spec_value}</span>
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-
-                    <div className="hidden md:flex shrink-0 items-center justify-center pl-1">
-                      <ClayIconBox name="server" from="#4F20C7" to="#3999F5" size="lg" />
-                    </div>
-                  </div>
                 </div>
+
+                <ul className="divide-y divide-[#702BE8]/10">
+                  {product.specs.map((spec) => (
+                    <li
+                      key={spec.id}
+                      className="flex items-start gap-2.5 py-2.5 first:pt-1 last:pb-0"
+                    >
+                      <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[#EFEAFE] text-[#5B24DC] border border-[#702BE8]/10">
+                        <DynamicIcon
+                          name={getSpecIconKey(spec.spec_label)}
+                          className="h-3.5 w-3.5"
+                        />
+                      </span>
+                      <div className="min-w-0 flex-1 space-y-0.5 text-right">
+                        <p className="text-[11px] sm:text-[11.5px] font-bold text-[#656583] leading-snug">
+                          {spec.spec_label}
+                        </p>
+                        <p
+                          dir="auto"
+                          className="text-[12.5px] sm:text-[13px] font-extrabold text-[#17183F] leading-[1.6] break-words whitespace-normal"
+                        >
+                          {spec.spec_value}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
           </section>
