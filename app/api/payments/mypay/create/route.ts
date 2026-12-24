@@ -29,9 +29,8 @@ export async function POST(req: NextRequest) {
   if (!isMyPayConfigured()) {
     return NextResponse.json(
       {
-        error:
-          'بوابة الدفع MyPay غير مفعلة بعد. أضف MYPAY_BASE_URL وMYPAY_CLIENT_ID وMYPAY_CLIENT_SECRET وMYPAY_WEBHOOK_SECRET على الخادم.',
-        code: 'MYPAY_NOT_CONFIGURED',
+        error: 'خدمة الشحن الإلكتروني غير متاحة حالياً. يرجى المحاولة لاحقاً.',
+        code: 'PAYMENT_NOT_CONFIGURED',
       },
       { status: 503 }
     );
@@ -84,7 +83,10 @@ export async function POST(req: NextRequest) {
   if (parsed.data.amount_lyd < configuredMin || parsed.data.amount_lyd > configuredMax) {
     return NextResponse.json(
       {
-        error: `مبلغ الشحن المسموح به حالياً يجب أن يكون بين ${configuredMin} و${configuredMax} د.ل.`,
+        error:
+          parsed.data.amount_lyd > configuredMax
+            ? `الحد الأقصى للعملية الواحدة هو ${configuredMax} د.ل (ولا يمكنك شحن أكثر من ${configuredMax} د.ل في دفعة واحدة). لشحن مبلغ أكبر حتى 10,000 د.ل يمكنك إجراء عمليتي شحن أو أكثر.`
+            : `مبلغ الشحن للعملية الواحدة يجب أن يكون بين ${configuredMin} و${configuredMax} د.ل.`,
       },
       { status: 400 }
     );
@@ -192,7 +194,7 @@ export async function POST(req: NextRequest) {
     if (!payRes.ok || !checkoutUrl) {
       await supabaseAdmin.from('wallet_deposits').update({ status: 'failed' }).eq('id', deposit.id);
       return NextResponse.json(
-        { error: 'تعذر إنشاء جلسة الدفع لدى MyPay. تأكد من تفعيل الوسيلة وإعدادات البيئة.' },
+        { error: 'تعذر بدء عملية الدفع الإلكتروني حالياً. يرجى المحاولة مرة أخرى.' },
         { status: 502 }
       );
     }
@@ -221,6 +223,6 @@ export async function POST(req: NextRequest) {
     });
   } catch {
     await supabaseAdmin.from('wallet_deposits').update({ status: 'failed' }).eq('id', deposit.id);
-    return NextResponse.json({ error: 'حدث خطأ أثناء الاتصال ببوابة MyPay.' }, { status: 502 });
+    return NextResponse.json({ error: 'حدث خطأ أثناء الاتصال ببوابة الدفع الإلكتروني.' }, { status: 502 });
   }
 }

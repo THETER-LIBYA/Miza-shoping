@@ -123,7 +123,7 @@ export async function POST(req: NextRequest) {
   if (parsed.data.target_mode === 'self_test') {
     if (!auth.userId) {
       return NextResponse.json(
-        { error: 'اربط حسابك الشخصي أولاً لإرسال إشعار تجريبي إلى جهازك.' },
+        { error: 'اربط حسابك الشخصي أولاً للتحقق من وصول الإشعارات إلى جهازك.' },
         { status: 400 }
       );
     }

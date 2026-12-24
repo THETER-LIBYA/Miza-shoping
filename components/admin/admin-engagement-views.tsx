@@ -596,8 +596,8 @@ export function AdminNotificationsView({
         headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           target_mode: 'self_test',
-          title_ar: title.trim() || 'اختبار إشعار MIZA Control',
-          body_ar: body.trim() || 'هذه رسالة تجريبية للتأكد من وصول الإشعارات الفورية وWeb Push إلى جهازك بنجاح.',
+          title_ar: title.trim() || 'تحقق وصول إشعارات MIZA Control',
+          body_ar: body.trim() || 'رسالة تأكيد مباشرة للتحقق من وصول تنبيهات لوحة التحكم وWeb Push إلى جهازك بنجاح.',
           category,
           action_href: actionHref.trim() || '/admin',
           send_push: true,
@@ -608,14 +608,14 @@ export function AdminNotificationsView({
         error?: string;
       };
       if (!res.ok) {
-        onNotify(data.error || 'تعذر إرسال الإشعار التجريبي', 'error');
+        onNotify(data.error || 'تعذر إرسال تنبيه التحقق', 'error');
         return;
       }
       const sentPush = data.push?.sent ?? 0;
       onNotify(
         sentPush > 0
-          ? `تم إرسال التجربة إلى جرس الإدارة ووصل Push إلى ${sentPush} جهاز!`
-          : 'تم إرسال التجربة إلى جرس الإدارة (فعّل إشعارات المتصفح من حسابك لاختبار Web Push).',
+          ? `تم التحقق بنجاح: وصل التنبيه لجرس الإدارة و${sentPush} جهاز عبر Push!`
+          : 'تم إرسال تنبيه التحقق لجرس الإدارة (فعّل إشعارات المتصفح من حسابك لتفعيل Push).',
         'success'
       );
       await load();
@@ -745,7 +745,7 @@ export function AdminNotificationsView({
                   ) : (
                     <Sparkles className="h-3.5 w-3.5" />
                   )}
-                  <span>إرسال تجربة لجهازي الآن</span>
+                  <span>فحص إرسال لجهازي</span>
                 </button>
               </div>
 

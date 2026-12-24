@@ -315,8 +315,8 @@ export function HomeTab() {
               title: 'طرق دفع متعددة',
               sub:
                 status.enabledPaymentMethods.length > 0
-                  ? `${status.enabledPaymentMethods.length} وسائل مفعلة عبر MyPay`
-                  : 'تهيئة MyPay بالدينار الليبي',
+                  ? `${status.enabledPaymentMethods.length} وسائل دفع محلية مفعلة`
+                  : 'وسائل دفع محلية بالدينار الليبي',
               icon: 'credit-card',
               from: '#2563EB',
               to: '#3999F5',
@@ -374,18 +374,15 @@ export function HomeTab() {
         </div>
       </section>
 
-      {/* Honest subtle setup status notice only when Supabase isn't linked yet */}
+      {/* Subtle service readiness notice only if core DB isn't connected */}
       {!status.supabaseConfigured && (
         <section className="px-4">
-          <div className="flex items-start gap-3 rounded-2xl bg-white/80 p-3.5 border border-[#702BE8]/15 text-xs text-[#656583]">
+          <div className="flex items-start gap-3 rounded-2xl bg-white/85 p-3.5 border border-[#702BE8]/15 text-xs text-[#656583]">
             <ShoppingBag className="h-4 w-4 text-[#702BE8] shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold text-[#17183F]">بيئة العرض الجاهزة للربط</p>
+              <p className="font-bold text-[#17183F]">تحديث مجدول لخدمات الطلب والدفع</p>
               <p className="mt-0.5 leading-relaxed">
-                لتفعيل تسجيل الدخول عبر Resala وشحن المحفظة عبر MyPay والمشتريات الحية، أضف متغيرات{' '}
-                <span className="font-mono text-[#4F20C7]">Supabase</span> و{' '}
-                <span className="font-mono text-[#4F20C7]">Resala</span> و{' '}
-                <span className="font-mono text-[#4F20C7]">MyPay</span> على الخادم.
+                يمكنك تصفح كافة المنتجات والمواصفات حالياً، وستعود خدمات إتمام الطلب وشحن المحفظة للعمل خلال لحظات.
               </p>
             </div>
           </div>

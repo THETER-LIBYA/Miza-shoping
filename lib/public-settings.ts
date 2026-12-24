@@ -27,6 +27,7 @@ export interface PublicStoreSettings {
 
 export const HARD_MIN_TOPUP_LYD = 10;
 export const HARD_MAX_TOPUP_LYD = 5000;
+export const DEFAULT_TOPUP_MAX_LYD = 250;
 
 export const DEFAULT_PUBLIC_SETTINGS: PublicStoreSettings = {
   store: {
@@ -37,14 +38,14 @@ export const DEFAULT_PUBLIC_SETTINGS: PublicStoreSettings = {
   },
   payments: {
     topup_min_lyd: HARD_MIN_TOPUP_LYD,
-    topup_max_lyd: HARD_MAX_TOPUP_LYD,
-    mypay_notice_ar: 'تتم عمليات شحن المحفظة تلقائياً بعد تأكيد بوابة الدفع الآمنة MyPay.',
+    topup_max_lyd: DEFAULT_TOPUP_MAX_LYD,
+    mypay_notice_ar: 'تتم عمليات شحن المحفظة تلقائياً بعد تأكيد الدفع الإلكتروني.',
   },
   policies: {
     privacy_ar:
       'لا يتم تخزين رموز التحقق OTP أو أسرار الدفع على متصفح المستخدم، وتُحفظ بيانات الحساب والطلبات بسرية تامة ولا تُشارك مع أي طرف خارجي إلا بالقدر اللازم لتنفيذ عملية الشراء والدفع.',
     terms_ar:
-      'تتم كافة عمليات شحن المحفظة عبر بوابة MyPay الموقّعة لضمان سلامة الأرصدة، وتخضع عمليات شراء المنتجات والخدمات الرقمية لبنود الترخيص الموضحة في صفحة كل منتج.',
+      'تتم كافة عمليات شحن المحفظة عبر قنوات الدفع الإلكتروني المعتمدة لضمان سلامة الأرصدة، وتخضع عمليات شراء المنتجات والخدمات الرقمية لبنود الترخيص الموضحة في صفحة كل منتج.',
     delivery_notice:
       'يتم تسليم المنتجات الرقمية الكاملة فور تأكيد الطلب من المحفظة، بينما تخضع المنتجات المركبة والمشاريع القائمة لعملية إعداد ونقل ملكية موثقة عبر الإدارة ولا تُسجل كتسليم فوري.',
   },
@@ -85,9 +86,20 @@ export function sanitizeTopupLimits(
   const max =
     Number.isFinite(parsedMax) && parsedMax > min && parsedMax <= HARD_MAX_TOPUP_LYD
       ? Math.round(parsedMax)
-      : HARD_MAX_TOPUP_LYD;
+      : DEFAULT_TOPUP_MAX_LYD;
 
   return { min, max };
+}
+
+function stripGatewayVendorNames(text: string): string {
+  return text
+    .replace(/بوابة الدفع الآمنة\s*MyPay/gi, 'بوابة الدفع الإلكتروني الآمنة')
+    .replace(/عبر بوابة\s*MyPay\s*الموقّعة/gi, 'عبر قنوات الدفع الإلكتروني المعتمدة')
+    .replace(/بوابة\s*MyPay/gi, 'بوابة الدفع الإلكتروني')
+    .replace(/\bMyPay\b/gi, 'بوابة الدفع الإلكتروني')
+    .replace(/ماي باي|ماي بال/gi, 'بوابة الدفع الإلكتروني')
+    .replace(/عبر\s*Resala\s*SMS/gi, 'عبر الرسائل النصية')
+    .replace(/\bResala\b/gi, 'خدمة الرسائل النصية');
 }
 
 export function buildSafeTelHref(phone: string): string {
@@ -135,19 +147,27 @@ export function normalizePublicSettings(
     payments: {
       topup_min_lyd: limits.min,
       topup_max_lyd: limits.max,
-      mypay_notice_ar: safeString(
-        pp.mypay_notice_ar,
-        DEFAULT_PUBLIC_SETTINGS.payments.mypay_notice_ar,
-        500
+      mypay_notice_ar: stripGatewayVendorNames(
+        safeString(
+          pp.mypay_notice_ar,
+          DEFAULT_PUBLIC_SETTINGS.payments.mypay_notice_ar,
+          500
+        )
       ),
     },
     policies: {
-      privacy_ar: safeString(pol.privacy_ar, DEFAULT_PUBLIC_SETTINGS.policies.privacy_ar, 6000),
-      terms_ar: safeString(pol.terms_ar, DEFAULT_PUBLIC_SETTINGS.policies.terms_ar, 6000),
-      delivery_notice: safeString(
-        pol.delivery_notice,
-        DEFAULT_PUBLIC_SETTINGS.policies.delivery_notice,
-        3000
+      privacy_ar: stripGatewayVendorNames(
+        safeString(pol.privacy_ar, DEFAULT_PUBLIC_SETTINGS.policies.privacy_ar, 6000)
+      ),
+      terms_ar: stripGatewayVendorNames(
+        safeString(pol.terms_ar, DEFAULT_PUBLIC_SETTINGS.policies.terms_ar, 6000)
+      ),
+      delivery_notice: stripGatewayVendorNames(
+        safeString(
+          pol.delivery_notice,
+          DEFAULT_PUBLIC_SETTINGS.policies.delivery_notice,
+          3000
+        )
       ),
     },
   };

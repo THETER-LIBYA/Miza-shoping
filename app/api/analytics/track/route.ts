@@ -8,6 +8,7 @@ import {
   detectClientProfile,
   incrementBucketMap,
   isBotUserAgent,
+  libyaHourString,
   normalizeDailyBucket,
   normalizePresenceList,
   normalizeTrackPath,
@@ -23,7 +24,9 @@ const trackSchema = z.object({
   referrer: z.string().max(400).optional().nullable(),
   utm_source: z.string().max(80).optional().nullable(),
   utm_campaign: z.string().max(80).optional().nullable(),
+  is_returning: z.boolean().optional().default(false),
   heartbeat: z.boolean().optional().default(false),
+  diagnostic: z.boolean().optional().default(false),
 });
 
 // Lightweight in-memory per-session rate guard (avoids unnecessary DB writes on floods)
@@ -34,7 +37,7 @@ function allowHit(sid: string, heartbeat: boolean): boolean {
   if (lastHitMap.size > 4000) {
     lastHitMap.clear();
   }
-  const minGapMs = heartbeat ? 20_000 : 1_500;
+  const minGapMs = heartbeat ? 15_000 : 1_000;
   const key = `${sid}:${heartbeat ? 'h' : 'p'}`;
   const prev = lastHitMap.get(key) ?? 0;
   if (now - prev < minGapMs) return false;
@@ -43,13 +46,40 @@ function allowHit(sid: string, heartbeat: boolean): boolean {
 }
 
 export async function POST(req: NextRequest) {
-  const ua = req.headers.get('user-agent') ?? '';
-  if (isBotUserAgent(ua)) {
+  const startedAt = Date.now();
+  const parsed = trackSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
     return new NextResponse(null, { status: 204 });
   }
 
-  const parsed = trackSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) {
+  const supabase = getSupabaseAdminClient();
+
+  // Diagnostic ping mode (used by admin pipeline verification without inflating visitor counts)
+  if (parsed.data.diagnostic) {
+    if (!supabase) {
+      return NextResponse.json(
+        { ok: false, dbConnected: false, error: 'Supabase admin client is not configured' },
+        { status: 200 }
+      );
+    }
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('key, updated_at')
+      .eq('key', ANALYTICS_PRESENCE_KEY)
+      .maybeSingle();
+
+    return NextResponse.json({
+      ok: !error,
+      dbConnected: true,
+      hasPresenceRow: Boolean(data),
+      lastPresenceUpdate: data?.updated_at ?? null,
+      latencyMs: Date.now() - startedAt,
+      error: error?.message ?? null,
+    });
+  }
+
+  const ua = req.headers.get('user-agent') ?? '';
+  if (isBotUserAgent(ua)) {
     return new NextResponse(null, { status: 204 });
   }
 
@@ -67,7 +97,6 @@ export async function POST(req: NextRequest) {
     return new NextResponse(null, { status: 204 });
   }
 
-  const supabase = getSupabaseAdminClient();
   if (!supabase) {
     return new NextResponse(null, { status: 204 });
   }
@@ -83,24 +112,33 @@ export async function POST(req: NextRequest) {
       .eq('key', ANALYTICS_PRESENCE_KEY)
       .maybeSingle();
 
-    const active = normalizePresenceList(presRow?.value, nowMs).filter(
-      (entry) => entry.sid !== visitorHash
-    );
+    const currentActive = normalizePresenceList(presRow?.value, nowMs);
+    const existing = currentActive.find((entry) => entry.sid === visitorHash);
+    const active = currentActive.filter((entry) => entry.sid !== visitorHash);
+
     active.push({
       sid: visitorHash,
       path: safePath,
       device,
-      source,
+      os,
+      browser,
+      source: existing && source === 'direct' ? existing.source : source,
+      first_seen: existing?.first_seen ?? nowMs,
       last_seen: nowMs,
+      views: existing
+        ? existing.views + (parsed.data.heartbeat ? 0 : 1)
+        : 1,
+      is_returning: parsed.data.is_returning || Boolean(existing?.is_returning),
     });
 
-    const writes: PromiseLike<unknown>[] = [
-      supabase.from('app_settings').upsert({
+    const presWrite = supabase.from('app_settings').upsert(
+      {
         key: ANALYTICS_PRESENCE_KEY,
         value: active.slice(-500),
         updated_at: now.toISOString(),
-      }),
-    ];
+      },
+      { onConflict: 'key' }
+    );
 
     // 2. Increment daily traffic stats only for genuine pageviews (not heartbeats)
     if (!parsed.data.heartbeat) {
@@ -113,15 +151,25 @@ export async function POST(req: NextRequest) {
 
       const bucket = normalizeDailyBucket(dateStr, dayRow?.value);
       bucket.pageviews += 1;
-      if (!bucket.unique_hashes.includes(visitorHash) && bucket.unique_hashes.length < 1500) {
+
+      if (!bucket.unique_hashes.includes(visitorHash) && bucket.unique_hashes.length < 2000) {
         bucket.unique_hashes.push(visitorHash);
       }
+      if (
+        parsed.data.is_returning &&
+        !bucket.returning_hashes.includes(visitorHash) &&
+        bucket.returning_hashes.length < 2000
+      ) {
+        bucket.returning_hashes.push(visitorHash);
+      }
+
       incrementBucketMap(bucket.paths, safePath, 80);
       incrementBucketMap(bucket.sources, source, 20);
       incrementBucketMap(bucket.devices, device, 5);
       incrementBucketMap(bucket.os, os, 12);
       incrementBucketMap(bucket.browsers, browser, 12);
-      const hourKey = String(now.getUTCHours()).padStart(2, '0');
+
+      const hourKey = libyaHourString(now);
       bucket.hours[hourKey] = (bucket.hours[hourKey] ?? 0) + 1;
 
       const campaign = parsed.data.utm_campaign?.trim();
@@ -129,19 +177,27 @@ export async function POST(req: NextRequest) {
         incrementBucketMap(bucket.campaigns, campaign, 25);
       }
 
-      writes.push(
-        supabase.from('app_settings').upsert({
-          key: dayKey,
-          value: bucket,
-          updated_at: now.toISOString(),
-        })
-      );
-    }
+      const [pRes, dRes] = await Promise.all([
+        presWrite,
+        supabase.from('app_settings').upsert(
+          {
+            key: dayKey,
+            value: bucket,
+            updated_at: now.toISOString(),
+          },
+          { onConflict: 'key' }
+        ),
+      ]);
 
-    await Promise.all(writes);
-  } catch {
-    // Analytics must never break storefront UX
+      if (pRes.error) console.error('Analytics presence upsert error:', pRes.error.message);
+      if (dRes.error) console.error('Analytics daily upsert error:', dRes.error.message);
+    } else {
+      const pRes = await presWrite;
+      if (pRes.error) console.error('Analytics presence heartbeat upsert error:', pRes.error.message);
+    }
+  } catch (err) {
+    console.error('Analytics track exception:', err);
   }
 
-  return new NextResponse(null, { status: 204 });
+  return NextResponse.json({ ok: true });
 }

@@ -12,7 +12,7 @@ const schema = z.object({
 export async function POST(req: NextRequest) {
   if (!isMyPayConfigured()) {
     return NextResponse.json(
-      { error: 'بوابة الدفع MyPay غير مفعلة على الخادم.' },
+      { error: 'خدمة الشحن الإلكتروني غير متاحة حالياً.' },
       { status: 503 }
     );
   }
@@ -95,7 +95,7 @@ export async function POST(req: NextRequest) {
 
   if (!enquiry.ok || !enquiry.data) {
     return NextResponse.json(
-      { error: 'تعذر الاستعلام عن حالة العملية لدى MyPay حالياً.' },
+      { error: 'تعذر التحقق من حالة الدفع حالياً. يرجى المحاولة بعد قليل.' },
       { status: enquiry.statusCode === 404 ? 404 : 502 }
     );
   }

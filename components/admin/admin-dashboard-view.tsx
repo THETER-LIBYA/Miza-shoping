@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -16,10 +16,13 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  Activity,
   ArrowUpLeft,
+  CheckCircle2,
   Clock,
   CreditCard,
   EyeOff,
+  Loader2,
   MessageSquare,
   Package,
   RefreshCw,
@@ -32,14 +35,28 @@ import {
 import type { IntegrationStatus } from '@/types/zarnix';
 import { formatArabicDate, formatLYD, getDeliveryTypeMeta, getOrderStatusLabel } from '@/lib/format';
 import {
+  adminHeaders,
   AUDIT_ACTION_AR,
   ORDER_STATUS_AR,
   type AdminOverviewData,
   type AdminTab,
+  type NotifyFn,
 } from './admin-types';
 import { AdminPageHeader, StatCard, StatusBadge } from './admin-ui';
 
 const PIE_COLORS = ['#702BE8', '#3999F5', '#F59E0B', '#1DBB87', '#E04868', '#64748B'];
+
+interface DashboardHealthSnapshot {
+  checkedAt: string;
+  totalDurationMs: number;
+  overallStatus: 'healthy' | 'warning' | 'critical';
+  summary: {
+    passed: number;
+    warnings: number;
+    failed: number;
+    total: number;
+  };
+}
 
 export function AdminDashboardView({
   overview,
@@ -52,6 +69,9 @@ export function AdminDashboardView({
   localProductsCount,
   localCategoriesCount,
   localBannersCount,
+  accessToken,
+  isStaffReady,
+  onNotify,
 }: {
   overview: AdminOverviewData | null;
   loading: boolean;
@@ -63,7 +83,46 @@ export function AdminDashboardView({
   localProductsCount: number;
   localCategoriesCount: number;
   localBannersCount: number;
+  accessToken: string | null;
+  isStaffReady: boolean;
+  onNotify: NotifyFn;
 }) {
+  const [healthSnapshot, setHealthSnapshot] = useState<DashboardHealthSnapshot | null>(null);
+  const [checkingHealth, setCheckingHealth] = useState(false);
+
+  const runQuickHealth = useCallback(
+    async (activeWrite: boolean) => {
+      if (!isStaffReady) return;
+      setCheckingHealth(true);
+      try {
+        const res = await fetch('/api/admin/health', {
+          method: activeWrite ? 'POST' : 'GET',
+          credentials: 'include',
+          headers: adminHeaders(accessToken),
+        });
+        const data = (await res.json().catch(() => ({}))) as DashboardHealthSnapshot & { error?: string };
+        if (!res.ok) {
+          if (activeWrite) onNotify(data.error || 'تعذر تشغيل فحص الجاهزية', 'error');
+          return;
+        }
+        setHealthSnapshot(data);
+        if (activeWrite) {
+          onNotify(
+            `نتيجة الفحص الإنتاجي: ${data.summary?.passed ?? 0}/${data.summary?.total ?? 0} سليم (${data.totalDurationMs}ms)`,
+            data.overallStatus === 'critical' ? 'error' : 'success'
+          );
+        }
+      } finally {
+        setCheckingHealth(false);
+      }
+    },
+    [accessToken, isStaffReady, onNotify]
+  );
+
+  useEffect(() => {
+    const t = window.setTimeout(() => void runQuickHealth(false), 0);
+    return () => window.clearTimeout(t);
+  }, [runQuickHealth]);
   const stats = overview?.stats;
   const salesSeries = overview?.salesSeries ?? [];
   const hasSalesData = salesSeries.some((s) => s.sales > 0 || s.orders > 0);
@@ -149,7 +208,7 @@ export function AdminDashboardView({
           <div className="flex items-start gap-3">
             <ShieldAlert className="h-5 w-5 shrink-0 text-amber-600 mt-0.5" />
             <div className="min-w-0 flex-1 space-y-2">
-              <p className="font-black text-sm">لوحة MIZA Control جاهزة للربط الحي (بدون بيانات وهمية)</p>
+              <p className="font-black text-sm">بوابة MIZA Control بانتظار ربط قاعدة البيانات</p>
               <p className="leading-relaxed text-amber-900/90">
                 اللوحة معزولة كلياً عن واجهة العميل على المسار <span className="font-mono font-bold">/admin</span>.
                 بمجرد إضافة مفاتيح البيئة وتشغيل ترحيلات <span className="font-mono">supabase/migrations/</span>
@@ -175,6 +234,68 @@ export function AdminDashboardView({
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Live Production Readiness Quick Bar */}
+      {isStaffReady && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F3EDFF] text-[#702BE8]">
+              <Activity className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-black text-[#17183F]">فحص الجاهزية الإنتاجية والمراقبة الحية</span>
+                {healthSnapshot ? (
+                  <StatusBadge
+                    tone={
+                      healthSnapshot.overallStatus === 'healthy'
+                        ? 'green'
+                        : healthSnapshot.overallStatus === 'warning'
+                        ? 'amber'
+                        : 'rose'
+                    }
+                  >
+                    {healthSnapshot.summary.passed}/{healthSnapshot.summary.total} سليم
+                  </StatusBadge>
+                ) : (
+                  <span className="text-[11px] text-slate-400">جاري القياس...</span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 truncate tabular-nums">
+                {healthSnapshot
+                  ? `الاستجابة: ${healthSnapshot.totalDurationMs}ms · آخر تحقق: ${formatArabicDate(healthSnapshot.checkedAt)}`
+                  : 'التحقق من PostgreSQL، مسار الزوار الحي، MyPay، Resala وسلامة الكتالوج'}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void runQuickHealth(true)}
+              disabled={checkingHealth}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#702BE8] px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#5B21B6] disabled:opacity-60"
+            >
+              {checkingHealth ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+              <span>فحص حي الآن</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('analytics')}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+            >
+              <span>الزوار الآن</span>
+              <ArrowUpLeft className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('settings')}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-[#5B21B6] hover:bg-[#F3EDFF]"
+            >
+              <span>التفاصيل الكاملة</span>
+            </button>
           </div>
         </div>
       )}
@@ -250,7 +371,7 @@ export function AdminDashboardView({
         <StatCard
           label="المنتجات النشطة"
           value={stats ? String(stats.productsCount) : String(localProductsCount)}
-          sub={stats ? `منشور: ${stats.publishedProductsCount}` : `كتالوج العرض: ${localProductsCount}`}
+          sub={stats ? `منشور: ${stats.publishedProductsCount}` : `المنتجات المنشورة: ${localProductsCount}`}
           icon={Package}
           accent="violet"
           loading={loading}

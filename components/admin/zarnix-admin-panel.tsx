@@ -519,6 +519,9 @@ export function ZarnixAdminPanel() {
               localProductsCount={products.length}
               localCategoriesCount={categories.length}
               localBannersCount={banners.length}
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              onNotify={handleNotify}
             />
           )}
 
@@ -652,6 +655,7 @@ export function ZarnixAdminPanel() {
               status={status}
               onNotify={handleNotify}
               onSettingsChanged={() => void refreshSettings()}
+              onNavigate={navigateTo}
             />
           )}
         </main>

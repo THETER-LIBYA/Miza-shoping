@@ -341,7 +341,7 @@ export function AccountTab() {
           },
           {
             label: 'المحفظة والسجل المالي',
-            sub: 'شحن عبر MyPay (LYD)',
+            sub: 'شحن إلكتروني فوري (LYD)',
             icon: Wallet,
             action: () => setAccountSection('wallet'),
           },

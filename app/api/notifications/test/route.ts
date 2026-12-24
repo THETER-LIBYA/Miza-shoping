@@ -9,13 +9,13 @@ export async function POST(req: NextRequest) {
   const rl = await checkRateLimit(auth.supabase, `notif_test:${auth.userId}`, 5, 300, 300);
   if (!rl.allowed) {
     return NextResponse.json(
-      { error: 'تم إرسال عدة إشعارات تجريبية بالفعل. انتظر قليلاً.' },
+      { error: 'تم إرسال طلبات تحقق متكررة مؤخراً. يرجى الانتظار قليلاً.' },
       { status: 429, headers: { 'Retry-After': String(rl.retryAfter) } }
     );
   }
 
-  const title = 'إشعار تجريبي من MIZA - ميزا شوب';
-  const body = 'نظام الإشعارات الفورية واللحظية يعمل بنجاح لحماية حسابك ومتابعة طلباتك.';
+  const title = 'تأكيد تفعيل إشعارات MIZA - ميزا شوب';
+  const body = 'جهازك مهيأ بنجاح لاستلام تنبيهات الطلبات والمحفظة وتنبيهات الأمان لحظياً.';
 
   const { data: notif, error } = await auth.supabase
     .from('notifications')
@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (error) {
-    return NextResponse.json({ error: 'تعذر إنشاء الإشعار التجريبي.' }, { status: 500 });
+    return NextResponse.json({ error: 'تعذر إرسال تنبيه التحقق حالياً.' }, { status: 500 });
   }
 
   const pushResult = await dispatchPushToUsers(auth.supabase, [auth.userId], {
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
     body,
     category: 'security',
     action_href: '/?tab=account&section=notifications',
-    tag: 'zarnix-test',
+    tag: 'miza-verify',
   });
 
   return NextResponse.json({

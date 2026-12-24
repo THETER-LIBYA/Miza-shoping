@@ -3,19 +3,26 @@ import crypto from 'node:crypto';
 export const ANALYTICS_PRESENCE_KEY = 'analytics_presence';
 export const ANALYTICS_DAILY_PREFIX = 'analytics_daily_';
 export const PRESENCE_WINDOW_MS = 5 * 60 * 1000; // 5 minutes active window
+export const STORE_TIMEZONE = 'Africa/Tripoli';
 
 export interface PresenceEntry {
   sid: string;
   path: string;
   device: 'mobile' | 'desktop' | 'tablet';
+  os: string;
+  browser: string;
   source: string;
+  first_seen: number;
   last_seen: number;
+  views: number;
+  is_returning: boolean;
 }
 
 export interface DailyAnalyticsBucket {
   date: string;
   pageviews: number;
   unique_hashes: string[];
+  returning_hashes: string[];
   paths: Record<string, number>;
   sources: Record<string, number>;
   devices: Record<string, number>;
@@ -46,7 +53,39 @@ export const DEVICE_LABELS_AR: Record<string, string> = {
 };
 
 export function todayIsoDate(now = new Date()): string {
-  return now.toISOString().slice(0, 10);
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: STORE_TIMEZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(now);
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const d = parts.find((p) => p.type === 'day')?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {
+    // Fallback to UTC+2 offset calculation
+  }
+  return new Date(now.getTime() + 2 * 3600_000).toISOString().slice(0, 10);
+}
+
+export function libyaHourString(now = new Date()): string {
+  try {
+    const hr = new Intl.DateTimeFormat('en-GB', {
+      timeZone: STORE_TIMEZONE,
+      hour: '2-digit',
+      hour12: false,
+    }).format(now);
+    const num = Number(hr);
+    if (Number.isFinite(num)) {
+      return String(num % 24).padStart(2, '0');
+    }
+  } catch {
+    // Fallback to UTC+2
+  }
+  const shifted = new Date(now.getTime() + 2 * 3600_000);
+  return String(shifted.getUTCHours()).padStart(2, '0');
 }
 
 export function dailyAnalyticsKey(dateStr: string): string {
@@ -72,7 +111,29 @@ export function normalizeTrackPath(raw: string): string | null {
     return null;
   }
   const compact = cleaned.length > 1 ? cleaned.replace(/\/+$/, '') : '/';
+  if (compact === '/tab/home') return '/';
   return compact.slice(0, 120);
+}
+
+export function formatAnalyticsPathLabel(
+  path: string,
+  productTitleBySlug?: Map<string, string> | Record<string, string>
+): string {
+  if (path === '/') return 'الصفحة الرئيسية للمتجر';
+  if (path === '/tab/categories') return 'تصفح الأقسام والمنتجات';
+  if (path === '/tab/cart') return 'سلة التسوق والدفع';
+  if (path === '/tab/favorites') return 'قائمة المفضلة';
+  if (path === '/tab/account') return 'حساب العميل والمحفظة';
+  if (path === '/zarkon') return 'صفحة شركة زاركون';
+  if (path.startsWith('/products/')) {
+    const slug = path.slice('/products/'.length);
+    const title =
+      productTitleBySlug instanceof Map
+        ? productTitleBySlug.get(slug)
+        : productTitleBySlug?.[slug];
+    return title ? title : `منتج: ${slug}`;
+  }
+  return path;
 }
 
 export function classifyReferrer(referrer?: string | null, utmSource?: string | null): string {
@@ -156,6 +217,7 @@ export function createEmptyDailyBucket(date: string): DailyAnalyticsBucket {
     date,
     pageviews: 0,
     unique_hashes: [],
+    returning_hashes: [],
     paths: {},
     sources: {},
     devices: {},
@@ -182,13 +244,17 @@ export function normalizeDailyBucket(date: string, raw: unknown): DailyAnalytics
     return out;
   };
   const unique_hashes = Array.isArray(obj.unique_hashes)
-    ? obj.unique_hashes.filter((h): h is string => typeof h === 'string').slice(0, 1500)
+    ? obj.unique_hashes.filter((h): h is string => typeof h === 'string').slice(0, 2000)
+    : [];
+  const returning_hashes = Array.isArray(obj.returning_hashes)
+    ? obj.returning_hashes.filter((h): h is string => typeof h === 'string').slice(0, 2000)
     : [];
 
   return {
     date,
     pageviews: typeof obj.pageviews === 'number' && Number.isFinite(obj.pageviews) ? Math.floor(obj.pageviews) : 0,
     unique_hashes,
+    returning_hashes,
     paths: safeNumMap(obj.paths),
     sources: safeNumMap(obj.sources),
     devices: safeNumMap(obj.devices),
@@ -215,12 +281,18 @@ export function normalizePresenceList(raw: unknown, nowMs = Date.now()): Presenc
       continue;
     }
     const dev = o.device === 'mobile' || o.device === 'tablet' || o.device === 'desktop' ? o.device : 'desktop';
+    const firstSeen = typeof o.first_seen === 'number' && Number.isFinite(o.first_seen) ? o.first_seen : o.last_seen;
     out.push({
       sid: o.sid.slice(0, 24),
       path: o.path.slice(0, 120),
       device: dev,
+      os: typeof o.os === 'string' ? o.os.slice(0, 24) : 'غير محدد',
+      browser: typeof o.browser === 'string' ? o.browser.slice(0, 24) : 'غير محدد',
       source: typeof o.source === 'string' ? o.source.slice(0, 32) : 'direct',
+      first_seen: firstSeen,
       last_seen: o.last_seen,
+      views: typeof o.views === 'number' && o.views > 0 ? Math.floor(o.views) : 1,
+      is_returning: Boolean(o.is_returning),
     });
   }
   return out.slice(-500);

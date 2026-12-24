@@ -55,8 +55,7 @@ export async function POST(req: NextRequest) {
   if (!supabaseAdmin || !isResalaConfigured()) {
     return NextResponse.json(
       {
-        error:
-          'خدمة تسجيل الدخول عبر الرسائل القصيرة غير مفعّلة بعد. تأكد من إضافة مفاتيح Supabase و RESALA_API_KEY على الخادم.',
+        error: 'خدمة تسجيل الدخول عبر الرسائل القصيرة غير متاحة مؤقتاً. يرجى المحاولة لاحقاً.',
         code: 'AUTH_NOT_CONFIGURED',
       },
       { status: 503 }

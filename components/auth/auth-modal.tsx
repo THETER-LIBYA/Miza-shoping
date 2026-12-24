@@ -90,7 +90,7 @@ export function AuthModal() {
       setOtpDigits(['', '', '', '', '', '']);
       setCooldown(data.cooldown_seconds ?? 60);
       setStep('otp');
-      showToast('تم إرسال رمز التحقق عبر Resala SMS', 'success');
+      showToast('تم إرسال رمز التحقق إلى هاتفك بنجاح', 'success');
       window.setTimeout(() => inputsRef.current[0]?.focus(), 120);
     } catch {
       setErrorMsg('حدث خطأ في الاتصال بالخادم.');
@@ -305,8 +305,7 @@ export function AuthModal() {
           <div className="mb-4 flex items-start gap-2.5 rounded-2xl bg-[#FEF3C7]/90 border border-[#F59E0B]/30 p-3 text-xs text-[#78350F]">
             <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-[#D97706]" />
             <p className="leading-relaxed">
-              يتطلب إرسال رمز التحقق الفعلي إضافة <strong>RESALA_API_KEY</strong> في متغيرات البيئة
-              على الخادم (واختيارياً اسم المرسل أو معرّف القالب). لن يتم محاكاة أي تسجيل دخول وهمي.
+              خدمة إرسال رموز التحقق عبر الرسائل القصيرة غير متاحة مؤقتاً. يمكنك استخدام الدخول بالبصمة إذا كانت مفعّلة أو التواصل مع الدعم الفني.
             </p>
           </div>
         )}
@@ -316,7 +315,7 @@ export function AuthModal() {
             <div>
               <h2 className="text-xl font-black text-[#17183F]">تسجيل الدخول برقم الهاتف</h2>
               <p className="mt-1 text-xs text-[#656583]">
-                أدخل رقم هاتفك الليبي (ليبيانا أو المدار) لاستلام رمز تحقق SMS عبر Resala.
+                أدخل رقم هاتفك الليبي (ليبيانا أو المدار) لاستلام رمز التحقق عبر رسالة نصية SMS.
               </p>
             </div>
 

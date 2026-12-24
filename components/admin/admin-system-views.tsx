@@ -2,14 +2,21 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Activity,
+  AlertTriangle,
+  ArrowUpLeft,
+  CheckCircle2,
+  Database,
   Download,
   History,
   Loader2,
+  Play,
   Plus,
   RefreshCw,
   Settings,
   ShieldCheck,
   Trash2,
+  XCircle,
 } from 'lucide-react';
 import type { AppRole, IntegrationStatus } from '@/types/zarnix';
 import { formatArabicDate } from '@/lib/format';
@@ -20,6 +27,7 @@ import {
   downloadCsv,
   ROLE_META,
   type AdminAuditLog,
+  type AdminTab,
   type NotifyFn,
 } from './admin-types';
 import {
@@ -464,18 +472,66 @@ export function AdminAuditView({
   );
 }
 
+interface HealthCheckItem {
+  id: string;
+  category: 'database' | 'analytics' | 'integrations' | 'catalog' | 'security';
+  title: string;
+  status: 'pass' | 'warn' | 'fail';
+  latencyMs: number;
+  detail: string;
+  actionTab?: string;
+  actionLabel?: string;
+}
+
+interface HealthCheckResult {
+  checkedAt: string;
+  totalDurationMs: number;
+  overallStatus: 'healthy' | 'warning' | 'critical';
+  activeWriteTest: boolean;
+  summary: {
+    passed: number;
+    warnings: number;
+    failed: number;
+    total: number;
+  };
+  checks: HealthCheckItem[];
+  tableCounts: Record<string, { ok: boolean; count: number; error?: string }>;
+}
+
+const VALID_ADMIN_TABS: ReadonlySet<string> = new Set([
+  'dashboard',
+  'analytics',
+  'products',
+  'categories',
+  'banners',
+  'orders',
+  'users',
+  'wallets',
+  'payments',
+  'coupons',
+  'reviews',
+  'notifications',
+  'seo',
+  'security',
+  'roles',
+  'audit',
+  'settings',
+]);
+
 export function AdminSettingsView({
   accessToken,
   isStaffReady,
   status,
   onNotify,
   onSettingsChanged,
+  onNavigate,
 }: {
   accessToken: string | null;
   isStaffReady: boolean;
   status: IntegrationStatus;
   onNotify: NotifyFn;
   onSettingsChanged?: () => void;
+  onNavigate?: (tab: AdminTab) => void;
 }) {
   const [storeName, setStoreName] = useState(DEFAULT_PUBLIC_SETTINGS.store.name);
   const [tagline, setTagline] = useState(DEFAULT_PUBLIC_SETTINGS.store.tagline_ar);
@@ -489,6 +545,9 @@ export function AdminSettingsView({
   const [deliveryNotice, setDeliveryNotice] = useState(DEFAULT_PUBLIC_SETTINGS.policies.delivery_notice);
   const [loading, setLoading] = useState(false);
   const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [healthResult, setHealthResult] = useState<HealthCheckResult | null>(null);
+  const [healthLoading, setHealthLoading] = useState(false);
+  const [healthProbing, setHealthProbing] = useState(false);
 
   const loadSettings = useCallback(async () => {
     if (!isStaffReady) return;
@@ -540,10 +599,48 @@ export function AdminSettingsView({
     }
   }, [accessToken, isStaffReady, onNotify]);
 
+  const runHealthCheck = useCallback(
+    async (activeWriteTest: boolean) => {
+      if (!isStaffReady) return;
+      if (activeWriteTest) setHealthProbing(true);
+      else setHealthLoading(true);
+      try {
+        const res = await fetch('/api/admin/health', {
+          method: activeWriteTest ? 'POST' : 'GET',
+          credentials: 'include',
+          headers: adminHeaders(accessToken),
+        });
+        const data = (await res.json().catch(() => ({}))) as HealthCheckResult & { error?: string };
+        if (!res.ok) {
+          if (activeWriteTest) onNotify(data.error || 'تعذر تنفيذ فحص النظام الحي', 'error');
+          return;
+        }
+        setHealthResult(data);
+        if (activeWriteTest) {
+          const okCount = data.summary?.passed ?? 0;
+          const totCount = data.summary?.total ?? 0;
+          onNotify(
+            data.overallStatus === 'healthy'
+              ? `اكتمل الفحص الشامل: جميع المؤشرات سليمة (${okCount}/${totCount})`
+              : `اكتمل الفحص الشامل (${okCount}/${totCount} ناجح · ${data.summary?.warnings ?? 0} تنبيه)`,
+            data.overallStatus === 'critical' ? 'error' : 'success'
+          );
+        }
+      } finally {
+        setHealthLoading(false);
+        setHealthProbing(false);
+      }
+    },
+    [accessToken, isStaffReady, onNotify]
+  );
+
   useEffect(() => {
-    const t = window.setTimeout(() => void loadSettings(), 0);
+    const t = window.setTimeout(() => {
+      void loadSettings();
+      void runHealthCheck(false);
+    }, 0);
     return () => window.clearTimeout(t);
-  }, [loadSettings]);
+  }, [loadSettings, runHealthCheck]);
 
   const saveKey = async (key: 'store_public' | 'payments_public' | 'policies_public', value: Record<string, unknown>) => {
     if (!isStaffReady) {
@@ -614,6 +711,166 @@ export function AdminSettingsView({
             <p className="text-[11px] text-slate-500">{srv.desc}</p>
           </div>
         ))}
+      </div>
+
+      {/* Production Diagnostics & Health Check Center */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F3EDFF] text-[#702BE8]">
+              <Activity className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-black text-[#17183F]">مركز الفحص الحي وجاهزية الإنتاج</h2>
+              <p className="text-[11px] text-slate-500">
+                فحص فعلي لجداول PostgreSQL ومسار التحليلات وبوابات الدفع وسلامة الكتالوج والأمان.
+              </p>
+            </div>
+          </div>
+          {isStaffReady && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void runHealthCheck(false)}
+                disabled={healthLoading || healthProbing}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${healthLoading ? 'animate-spin' : ''}`} />
+                <span>فحص سريع</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void runHealthCheck(true)}
+                disabled={healthLoading || healthProbing}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#702BE8] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#5B21B6] disabled:opacity-60"
+              >
+                {healthProbing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+                <span>فحص حي شامل (قراءة + كتابة)</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {!isStaffReady ? (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-slate-600">
+            تعمل الفحوصات الحية مباشرة على الخادم فور ربط متغيرات Supabase وتسجيل دخول مدير النظام.
+          </div>
+        ) : healthLoading && !healthResult ? (
+          <div className="flex items-center justify-center gap-2 py-8 text-slate-500 font-bold">
+            <Loader2 className="h-4 w-4 animate-spin text-[#702BE8]" />
+            <span>جاري فحص الجداول والخدمات...</span>
+          </div>
+        ) : healthResult ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge
+                  tone={
+                    healthResult.overallStatus === 'healthy'
+                      ? 'green'
+                      : healthResult.overallStatus === 'warning'
+                      ? 'amber'
+                      : 'rose'
+                  }
+                >
+                  {healthResult.overallStatus === 'healthy'
+                    ? 'جميع الأنظمة سليمة'
+                    : healthResult.overallStatus === 'warning'
+                    ? 'يتطلب مراجعة'
+                    : 'تنبيه حرج'}
+                </StatusBadge>
+                <span className="font-bold text-[#17183F] tabular-nums">
+                  {healthResult.summary.passed}/{healthResult.summary.total} فحوصات ناجحة
+                </span>
+                {healthResult.activeWriteTest && (
+                  <span className="rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                    تم التحقق من الكتابة الفعلية والاتصال
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-3 text-[11px] text-slate-500 tabular-nums">
+                <span>زمن الفحص: {healthResult.totalDurationMs}ms</span>
+                <span>{formatArabicDate(healthResult.checkedAt)}</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {healthResult.checks.map((chk) => {
+                const Icon =
+                  chk.status === 'pass'
+                    ? CheckCircle2
+                    : chk.status === 'warn'
+                    ? AlertTriangle
+                    : XCircle;
+                const iconClass =
+                  chk.status === 'pass'
+                    ? 'text-emerald-600'
+                    : chk.status === 'warn'
+                    ? 'text-amber-600'
+                    : 'text-rose-600';
+                const targetTab =
+                  chk.actionTab && VALID_ADMIN_TABS.has(chk.actionTab)
+                    ? (chk.actionTab as AdminTab)
+                    : null;
+                return (
+                  <div
+                    key={chk.id}
+                    className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3"
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <Icon className={`h-4 w-4 shrink-0 mt-0.5 ${iconClass}`} />
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <p className="font-black text-[#17183F]">{chk.title}</p>
+                          {chk.latencyMs > 0 && (
+                            <span className="text-[10px] font-mono text-slate-400 tabular-nums">
+                              {chk.latencyMs}ms
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] leading-relaxed text-slate-600">{chk.detail}</p>
+                      </div>
+                    </div>
+                    {targetTab && chk.actionLabel && onNavigate && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate(targetTab)}
+                        className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[10px] font-bold text-[#5B21B6] hover:bg-[#F3EDFF]"
+                      >
+                        <span>{chk.actionLabel}</span>
+                        <ArrowUpLeft className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div>
+              <div className="flex items-center gap-1.5 mb-2 text-[11px] font-black text-slate-600">
+                <Database className="h-3.5 w-3.5 text-[#702BE8]" />
+                <span>أحجام وسلامة جداول قاعدة البيانات المباشرة</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {Object.entries(healthResult.tableCounts).map(([tbl, info]) => (
+                  <div
+                    key={tbl}
+                    className={`rounded-xl border px-3 py-2 ${
+                      info.ok ? 'border-slate-200 bg-slate-50/70' : 'border-rose-200 bg-rose-50'
+                    }`}
+                  >
+                    <p className="font-mono text-[10px] font-bold text-slate-500 truncate" dir="ltr">
+                      {tbl}
+                    </p>
+                    <p className="mt-0.5 text-sm font-black text-[#17183F] tabular-nums">
+                      {info.ok ? info.count.toLocaleString('en-US') : 'خطأ'}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {/* Store General Settings */}

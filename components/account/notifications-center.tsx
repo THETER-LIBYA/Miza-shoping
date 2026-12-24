@@ -244,7 +244,7 @@ export function NotificationsCenter() {
     }
   };
 
-  const handleTestNotification = async () => {
+  const handleVerifyDelivery = async () => {
     setTesting(true);
     try {
       const res = await fetch('/api/notifications/test', {
@@ -254,12 +254,12 @@ export function NotificationsCenter() {
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok) {
-        showToast(data.error || 'تعذر إرسال الإشعار التجريبي.', 'error');
+        showToast(data.error || 'تعذر التحقق من جاهزية التنبيهات.', 'error');
         return;
       }
       if (prefs.sound_enabled) playNotificationChime();
       await refreshUserData();
-      showToast('تم إرسال إشعار تجريبي إلى حسابك وجهازك', 'success');
+      showToast('تم التحقق من جاهزية التنبيهات على حسابك وجهازك', 'success');
     } finally {
       setTesting(false);
     }
@@ -341,7 +341,7 @@ export function NotificationsCenter() {
               <p className="text-[10px] text-[#656583]">
                 {status.pushConfigured
                   ? 'تصلك تنبيهات الدفع والأمان حتى عند إغلاق التطبيق'
-                  : 'تُفعّل الإشعارات الخارجية بمجرد إضافة مفاتيح VAPID على الخادم'}
+                  : 'سيتم تفعيل تنبيهات الخلفية فور جاهزية خدمة الإشعارات'}
               </p>
             </div>
           </div>
@@ -351,7 +351,7 @@ export function NotificationsCenter() {
                 type="button"
                 disabled={pushBusy}
                 onClick={() => void handleDisablePush()}
-                className="rounded-xl bg-white px-3 py-1.5 text-[11px] font-bold text-[#B91C1C] border border-rose-200"
+                className="rounded-xl bg-white px-3.5 py-1.5 text-[11px] font-bold text-[#B91C1C] border border-rose-200"
               >
                 {pushBusy ? '...' : 'إيقاف'}
               </button>
@@ -365,15 +365,6 @@ export function NotificationsCenter() {
                 {pushBusy ? 'جارٍ التفعيل...' : 'تفعيل الآن'}
               </button>
             )}
-            <button
-              type="button"
-              disabled={testing}
-              onClick={() => void handleTestNotification()}
-              className="inline-flex items-center gap-1 rounded-xl bg-white px-3 py-1.5 text-[11px] font-bold text-[#4F20C7] border border-[#702BE8]/20"
-            >
-              {testing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Send className="h-3 w-3" />}
-              <span>تجربة</span>
-            </button>
           </div>
           {(pushErrorHint || permStatus === 'denied' || isIosNonStandaloneBrowser()) && !pushActive && (
             <div className="w-full rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[10.5px] font-semibold leading-relaxed text-amber-900">
@@ -388,7 +379,18 @@ export function NotificationsCenter() {
         {/* Preferences Drawer */}
         {showPrefs && (
           <div className="rounded-2xl border border-[#702BE8]/15 bg-white p-3.5 space-y-2.5">
-            <p className="text-xs font-black text-[#17183F]">تخصيص التنبيهات</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-black text-[#17183F]">تخصيص التنبيهات</p>
+              <button
+                type="button"
+                disabled={testing}
+                onClick={() => void handleVerifyDelivery()}
+                className="inline-flex items-center gap-1 rounded-lg bg-[#F4F0FC] px-2.5 py-1 text-[10.5px] font-bold text-[#4F20C7] hover:bg-[#EAE0FF] disabled:opacity-60"
+              >
+                {testing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Send className="h-3 w-3" />}
+                <span>التحقق من وصول التنبيهات</span>
+              </button>
+            </div>
             {prefsLoading ? (
               <div className="py-4 text-center text-xs text-[#656583]">جارٍ التحميل...</div>
             ) : (

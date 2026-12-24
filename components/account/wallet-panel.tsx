@@ -39,7 +39,7 @@ const DEPOSIT_STATUS_META: Record<DepositRow['status'], { label: string; cls: st
   cancelled: { label: 'ملغي', cls: 'bg-[#F1F5F9] text-[#475569]' },
 };
 
-const SUGGESTED_AMOUNTS = [20, 50, 100, 200, 500];
+const SUGGESTED_AMOUNTS = [20, 50, 100, 200, 250];
 
 export function WalletPanel() {
   const {
@@ -115,9 +115,9 @@ export function WalletPanel() {
         if (data.status === 'successful') {
           showToast('تم تأكيد عملية الدفع وشحن المحفظة بنجاح.', 'success');
         } else if (data.status === 'cancelled') {
-          showToast('تم إلغاء عملية الدفع لدى MyPay.', 'info');
+          showToast('تم إلغاء عملية الدفع.', 'info');
         } else if (data.status === 'expired' || data.status === 'failed') {
-          showToast('لم تكتمل عملية الدفع لدى MyPay.', 'error');
+          showToast('لم تكتمل عملية الدفع.', 'error');
         } else if (!silentPending) {
           showToast('العملية لا تزال قيد الانتظار لدى بوابة الدفع.', 'info');
         }
@@ -140,7 +140,7 @@ export function WalletPanel() {
 
     handledRedirectRef.current = depositId;
     if (mypayStatus === 'cancel') {
-      showToast('تم إلغاء الدفع من صفحة MyPay، جارٍ تحديث حالة الطلب...', 'info');
+      showToast('تم إلغاء عملية الدفع، جارٍ تحديث حالة الطلب...', 'info');
     }
     void handleReconcileDeposit(depositId, true);
 
@@ -167,11 +167,18 @@ export function WalletPanel() {
     setGatewayMsg(null);
     const numericAmount = Number(customAmount || amount);
     if (!Number.isFinite(numericAmount) || numericAmount < minTopup || numericAmount > maxTopup) {
-      setGatewayMsg(`يجب أن يكون مبلغ الشحن بين ${minTopup} و ${maxTopup} د.ل.`);
+      if (Number.isFinite(numericAmount) && numericAmount > maxTopup) {
+        const splitCount = Math.ceil(numericAmount / maxTopup);
+        setGatewayMsg(
+          `الحد الأقصى للعملية الواحدة ${maxTopup} د.ل. لشحن ${numericAmount} د.ل يمكنك إتمامها على ${splitCount} عمليات شحن متتالية (مثلاً ${maxTopup} د.ل لكل عملية)، ويمكنك شحن محفظتك حتى 10,000 د.ل.`
+        );
+      } else {
+        setGatewayMsg(`يجب أن يكون مبلغ الشحن للعملية الواحدة بين ${minTopup} و ${maxTopup} د.ل.`);
+      }
       return;
     }
     if (!activeMethod) {
-      setGatewayMsg('لا توجد وسيلة دفع MyPay مفعّلة حالياً لدى حساب التاجر.');
+      setGatewayMsg('لا توجد وسيلة دفع إلكتروني مفعّلة حالياً.');
       return;
     }
 
@@ -200,11 +207,11 @@ export function WalletPanel() {
         return;
       }
       if (data.checkout_url && isSafeHttpUrl(data.checkout_url)) {
-        showToast('جارٍ نقلك إلى بوابة الدفع الآمنة MyPay', 'info');
+        showToast('جارٍ نقلك إلى صفحة الدفع الآمنة...', 'info');
         window.location.assign(data.checkout_url);
       } else {
         setGatewayMsg(
-          'تم إنشاء طلب الإيداع المعلق (Pending). سيتم شحن المحفظة تلقائياً فور تأكيد Webhook من MyPay.'
+          'تم إنشاء طلب الشحن بنجاح وهو قيد التأكيد. سيتم إضافة الرصيد إلى محفظتك تلقائياً فور تأكيد الدفع.'
         );
         void loadDeposits();
       }
@@ -259,30 +266,29 @@ export function WalletPanel() {
           className="mt-4 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-white text-sm font-extrabold text-[#4F20C7] shadow-md transition active:scale-[0.98]"
         >
           <Plus className="h-4 w-4" />
-          <span>شحن المحفظة عبر MyPay</span>
+          <span>شحن المحفظة إلكترونياً</span>
         </button>
       </div>
 
-      {/* Honest MyPay Status Notice */}
+      {/* Electronic Top-Up Availability Notice */}
       {!status.mypayConfigured && (
         <div className="flex items-start gap-2.5 rounded-2xl bg-[#FEF3C7] border border-[#F59E0B]/30 p-3.5 text-xs text-[#78350F]">
           <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-[#D97706]" />
           <div>
-            <p className="font-extrabold">بوابة الدفع MyPay بانتظار التفعيل</p>
+            <p className="font-extrabold">الشحن الإلكتروني قيد التهيئة حالياً</p>
             <p className="mt-0.5 leading-relaxed">
-              لن تظهر وسائل الدفع ولن يُضاف أي رصيد قبل إدخال مفاتيح التاجر على الخادم وتأكيد
-              توقيع <span className="font-mono">X-MyPay-Signature</span>.
+              تُفعّل وسائل الدفع الإلكتروني المحلية فور استكمال الربط التشغيلي للحساب.
             </p>
           </div>
         </div>
       )}
 
-      {/* Deposit Attempts (MyPay pending/failed/successful) */}
+      {/* Deposit Attempts */}
       {user && deposits.length > 0 && (
         <div className="z-glass-card rounded-[24px] p-4 space-y-2.5">
           <h3 className="text-sm font-black text-[#17183F] flex items-center gap-1.5">
             <Clock className="h-4 w-4 text-[#702BE8]" />
-            <span>طلبات شحن المحفظة (MyPay)</span>
+            <span>طلبات شحن المحفظة</span>
           </h3>
           <div className="divide-y divide-[#702BE8]/10">
             {deposits.map((d) => {
@@ -443,7 +449,7 @@ export function WalletPanel() {
 
             <p className="text-xs font-bold text-[#656583] mb-2">اختر مبلغ الشحن</p>
             <div className="grid grid-cols-5 gap-2 mb-3">
-              {SUGGESTED_AMOUNTS.map((val) => (
+              {SUGGESTED_AMOUNTS.filter((val) => val <= maxTopup).map((val) => (
                 <button
                   key={val}
                   type="button"
@@ -462,7 +468,7 @@ export function WalletPanel() {
               ))}
             </div>
 
-            <div className="flex items-center gap-2 rounded-2xl border border-[#702BE8]/20 bg-[#F9F7FE] px-3 py-2.5 mb-2">
+            <div className="flex items-center gap-2 rounded-2xl border border-[#702BE8]/20 bg-[#F9F7FE] px-3 py-2.5 mb-2.5">
               <input
                 type="number"
                 min={minTopup}
@@ -473,12 +479,26 @@ export function WalletPanel() {
               />
               <span className="text-xs font-black text-[#702BE8] shrink-0">د.ل (LYD)</span>
             </div>
-            <p className="mb-3 text-[11px] font-medium text-[#656583] leading-relaxed">
-              الحدود الحالية: {minTopup} – {maxTopup} د.ل
-              {storeSettings.payments.mypay_notice_ar
-                ? ` · ${storeSettings.payments.mypay_notice_ar}`
-                : ''}
-            </p>
+
+            <div className="mb-3.5 rounded-2xl border border-[#702BE8]/15 bg-[#F8F5FE] p-3 text-[11px] leading-relaxed text-[#4C4C6D] space-y-1">
+              <p className="font-extrabold text-[#17183F]">
+                حد العملية الواحدة: {minTopup} – {maxTopup} د.ل · سقف المحفظة: حتى 10,000 د.ل
+              </p>
+              <p>
+                يمكنك شحن محفظتك برصيد يصل إلى <span className="font-bold text-[#17183F]">10,000 د.ل</span>،
+                ولا تتجاوز العملية الواحدة <span className="font-bold text-[#4F20C7]">{maxTopup} د.ل</span>.
+                لشحن مبلغ أكبر (مثل 500 د.ل) أجرِ عمليتي شحن بقيمة 250 د.ل لكل عملية، ويُضاف الرصيد تلقائياً فور تأكيد الدفع.
+              </p>
+              {Number(customAmount) > maxTopup && (
+                <p className="mt-1 rounded-xl bg-[#FEF3C7] px-2.5 py-1.5 font-bold text-[#92400E]">
+                  المبلغ المدخل يتجاوز حد الدفعة الواحدة ({maxTopup} د.ل) — يمكنك شحنه على{' '}
+                  {Math.ceil(Number(customAmount) / maxTopup)} عمليات متتالية.
+                </p>
+              )}
+              {storeSettings.payments.mypay_notice_ar ? (
+                <p className="text-[#656583]">{storeSettings.payments.mypay_notice_ar}</p>
+              ) : null}
+            </div>
 
             <p className="text-xs font-bold text-[#656583] mb-2">وسيلة الدفع المتاحة</p>
             {enabledMethodObjects.length === 0 ? (
@@ -486,8 +506,7 @@ export function WalletPanel() {
                 <p className="font-bold text-[#17183F] mb-1">
                   لا توجد وسائل دفع إلكترونية مفعّلة حالياً
                 </p>
-                يدعم التكامل: يسر باي، سداد، إدفع لي، صحارى باي، مصرفي باي، معاملات، وموبي كاش
-                بمجرد تفعيلها لدى حساب التاجر في MyPay.
+                تدعم المحفظة وسائل الدفع المحلية: يسر باي، سداد، إدفع لي، صحارى باي، مصرفي باي، معاملات، وموبي كاش فور تفعيلها.
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-2 mb-4">
