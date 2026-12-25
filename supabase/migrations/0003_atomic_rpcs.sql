@@ -133,7 +133,7 @@ begin
     wallet_id, user_id, tx_type, amount, direction, balance_after,
     reference_key, source, description_ar, metadata
   ) values (
-    v_wallet.id, v_deposit.user_id, 'deposit', v_deposit.amount_lyd, 'credit', v_new_balance,
+    v_wallet.id, v_deposit.user_id, 'deposit'::public.wallet_tx_type, v_deposit.amount_lyd, 'credit', v_new_balance,
     v_ref, 'mypay_webhook',
     'شحن المحفظة عبر ' || v_deposit.payment_method,
     jsonb_build_object('deposit_id', v_deposit.id, 'provider_tx_id', p_provider_tx_id)
@@ -305,8 +305,8 @@ begin
 
     -- Existing live projects & installed hosted NEVER auto-mark as delivered
     v_line_status := case
-      when v_prod.delivery_type = 'full_source_package' and v_prod.instant_delivery then 'ready_for_delivery'
-      else 'processing'
+      when v_prod.delivery_type = 'full_source_package' and v_prod.instant_delivery then 'ready_for_delivery'::public.order_status
+      else 'processing'::public.order_status
     end;
 
     insert into public.order_items (
@@ -334,7 +334,7 @@ begin
     wallet_id, user_id, tx_type, amount, direction, balance_after,
     reference_key, source, description_ar, metadata
   ) values (
-    v_wallet.id, p_user_id, 'purchase', v_total, 'debit', v_new_balance,
+    v_wallet.id, p_user_id, 'purchase'::public.wallet_tx_type, v_total, 'debit', v_new_balance,
     v_ledger_ref, 'wallet_checkout',
     'شراء طلب رقم ' || v_order_number,
     jsonb_build_object('order_id', v_order_id)
@@ -423,7 +423,7 @@ begin
     reference_key, source, description_ar, created_by
   ) values (
     v_wallet.id, p_target_user_id,
-    case when p_direction = 'credit' then 'admin_credit' else 'admin_debit' end,
+    case when p_direction = 'credit' then 'admin_credit'::public.wallet_tx_type else 'admin_debit'::public.wallet_tx_type end,
     p_amount, p_direction, v_new_balance,
     v_ref, 'admin_adjustment', p_reason, p_actor_id
   );
