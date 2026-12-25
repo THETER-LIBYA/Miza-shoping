@@ -280,6 +280,86 @@ export function ConfirmModal({
   );
 }
 
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_DELIVERABLE_BYTES = 50 * 1024 * 1024;
+const SERVER_FALLBACK_LIMIT_BYTES = 4 * 1024 * 1024;
+const ALLOWED_IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
+const ALLOWED_DELIVERABLE_EXTS = ['.zip', '.rar', '.7z', '.tar', '.gz', '.pdf'];
+
+function parseUploadErrorText(raw: string, status: number, kind: 'media' | 'deliverable'): string {
+  const trimmed = raw.trim();
+  if (status === 413 || /payload too large|entity too large|exceeded the maximum allowed size/i.test(trimmed)) {
+    return kind === 'deliverable'
+      ? 'حجم الملف يتجاوز الحد المسموح به (الحد الأقصى 50 ميجابايت في Supabase Storage).'
+      : 'حجم الصورة يتجاوز الحد المسموح به (5 ميجابايت).';
+  }
+  if (trimmed) {
+    try {
+      const parsed = JSON.parse(trimmed) as { error?: string; message?: string };
+      const msg = parsed.error || parsed.message || '';
+      if (msg) {
+        if (/bucket not found/i.test(msg)) {
+          return kind === 'deliverable'
+            ? 'حاوية التخزين الخاصة (product-deliverables) غير موجودة في Supabase Storage.'
+            : 'حاوية صور المنتجات (product-media-public) غير موجودة في Supabase Storage.';
+        }
+        if (/mime type.*not supported/i.test(msg)) {
+          return `نوع الملف غير مسموح في إعدادات الحاوية في Supabase Storage (${msg}).`;
+        }
+        if (/exceeded the maximum allowed size/i.test(msg)) {
+          return kind === 'deliverable'
+            ? 'حجم الملف يتجاوز الحد الأقصى المسموح في Supabase Storage (50 ميجابايت).'
+            : 'حجم الصورة يتجاوز الحد المسموح به (5 ميجابايت).';
+        }
+        return msg;
+      }
+    } catch {
+      if (trimmed.length < 180) return trimmed;
+    }
+  }
+  return `تعذر رفع الملف إلى Storage (رمز الاستجابة: ${status || 'شبكة'}).`;
+}
+
+function uploadFileToSignedUrl(
+  signedUrl: string,
+  file: File,
+  contentType: string,
+  onProgress: (percent: number) => void
+): Promise<{ ok: boolean; status: number; bodyText: string }> {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', signedUrl, true);
+    xhr.setRequestHeader('x-upsert', 'false');
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)));
+      }
+    };
+    xhr.onload = () => {
+      resolve({
+        ok: xhr.status >= 200 && xhr.status < 300,
+        status: xhr.status,
+        bodyText: xhr.responseText || '',
+      });
+    };
+    xhr.onerror = () => {
+      resolve({ ok: false, status: 0, bodyText: '' });
+    };
+    xhr.ontimeout = () => {
+      resolve({ ok: false, status: 408, bodyText: 'انتهت مهلة رفع الملف. تحقق من سرعة الاتصال.' });
+    };
+    xhr.timeout = 180_000;
+
+    const uploadBlob =
+      file.type === contentType ? file : new File([file], file.name, { type: contentType });
+    const formData = new FormData();
+    formData.append('cacheControl', '3600');
+    formData.append('', uploadBlob);
+    xhr.send(formData);
+  });
+}
+
 export function FileUploadButton({
   accessToken,
   kind,
@@ -297,37 +377,166 @@ export function FileUploadButton({
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
 
   const handleChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    const maxBytes = kind === 'deliverable' ? MAX_DELIVERABLE_BYTES : MAX_IMAGE_BYTES;
+    if (file.size <= 0) {
+      onError('الملف المختار فارغ.');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > maxBytes) {
+      onError(
+        kind === 'deliverable'
+          ? 'الحد الأقصى لملف التسليم 50 ميجابايت.'
+          : 'الحد الأقصى للصورة 5 ميجابايت.'
+      );
+      e.target.value = '';
+      return;
+    }
+    const lowerName = file.name.toLowerCase();
+    const extMatch = lowerName.match(/\.[a-z0-9]+$/);
+    const ext = extMatch ? extMatch[0] : '';
+    const allowedExts = kind === 'deliverable' ? ALLOWED_DELIVERABLE_EXTS : ALLOWED_IMAGE_EXTS;
+    if (!allowedExts.includes(ext)) {
+      onError(
+        kind === 'deliverable'
+          ? 'صيغة الحزمة غير مدعومة (ZIP, RAR, 7Z, TAR, GZ, PDF فقط).'
+          : 'صيغة الصورة غير مدعومة (JPG, PNG, WebP, GIF فقط).'
+      );
+      e.target.value = '';
+      return;
+    }
+
     setUploading(true);
-    try {
+    setProgress(null);
+
+    const authHeaders: Record<string, string> = { 'X-Requested-With': 'ZarnixStore' };
+    if (accessToken) authHeaders.Authorization = `Bearer ${accessToken}`;
+
+    const uploadViaServerFallback = async (): Promise<boolean> => {
       const fd = new FormData();
       fd.append('file', file);
       fd.append('kind', kind);
-      const headers: Record<string, string> = { 'X-Requested-With': 'ZarnixStore' };
-      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
       const res = await fetch('/api/admin/uploads', {
         method: 'POST',
         credentials: 'include',
-        headers,
+        headers: authHeaders,
         body: fd,
       });
-      const data = (await res.json().catch(() => ({}))) as {
-        url?: string;
-        path?: string;
-        error?: string;
-      };
+      const rawText = await res.text();
+      let data: { url?: string; path?: string; error?: string } = {};
+      try {
+        data = JSON.parse(rawText) as typeof data;
+      } catch {
+        data = {};
+      }
       if (!res.ok || !data.path) {
-        onError(data.error || 'تعذر رفع الملف إلى Storage.');
-        return;
+        onError(data.error || parseUploadErrorText(rawText, res.status, kind));
+        return false;
       }
       onUploaded({ url: data.url, path: data.path });
+      return true;
+    };
+
+    try {
+      // Step 1: Request a short-lived signed upload URL (bypasses serverless body limits)
+      const signRes = await fetch('/api/admin/uploads', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          ...authHeaders,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'sign',
+          kind,
+          filename: file.name,
+          contentType: file.type || '',
+          size: file.size,
+        }),
+      });
+      const signText = await signRes.text();
+      let signData: {
+        signedUrl?: string;
+        path?: string;
+        publicUrl?: string;
+        contentType?: string;
+        error?: string;
+      } = {};
+      try {
+        signData = JSON.parse(signText) as typeof signData;
+      } catch {
+        signData = {};
+      }
+
+      if (!signRes.ok || !signData.signedUrl || !signData.path) {
+        onError(signData.error || parseUploadErrorText(signText, signRes.status, kind));
+        return;
+      }
+
+      // Step 2: Upload directly to Supabase Storage with live progress tracking
+      setProgress(0);
+      const directResult = await uploadFileToSignedUrl(
+        signData.signedUrl,
+        file,
+        signData.contentType || file.type || 'application/octet-stream',
+        (pct) => setProgress(pct)
+      );
+
+      if (!directResult.ok) {
+        // Fallback through server route only for small files on network/CORS failure
+        if (directResult.status === 0 && file.size <= SERVER_FALLBACK_LIMIT_BYTES) {
+          setProgress(null);
+          await uploadViaServerFallback();
+          return;
+        }
+        onError(parseUploadErrorText(directResult.bodyText, directResult.status, kind));
+        return;
+      }
+
+      setProgress(100);
+
+      // Step 3: Confirm & record audit log on the server
+      const confirmRes = await fetch('/api/admin/uploads', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          ...authHeaders,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'confirm',
+          kind,
+          path: signData.path,
+        }),
+      });
+      const confirmText = await confirmRes.text();
+      let confirmData: { path?: string; url?: string; error?: string } = {};
+      try {
+        confirmData = JSON.parse(confirmText) as typeof confirmData;
+      } catch {
+        confirmData = {};
+      }
+
+      if (!confirmRes.ok) {
+        onError(confirmData.error || parseUploadErrorText(confirmText, confirmRes.status, kind));
+        return;
+      }
+
+      onUploaded({
+        path: confirmData.path || signData.path,
+        url: confirmData.url || signData.publicUrl,
+      });
     } catch {
       onError('تعذر الاتصال بالخادم أثناء رفع الملف.');
     } finally {
       setUploading(false);
+      setProgress(null);
       e.target.value = '';
     }
   };
@@ -352,7 +561,9 @@ export function FileUploadButton({
         ) : (
           <Upload className="h-3.5 w-3.5 text-[#702BE8]" />
         )}
-        <span>{uploading ? 'جارٍ الرفع...' : label}</span>
+        <span className="tabular-nums">
+          {uploading ? (progress !== null ? `${progress}%` : 'جارٍ الرفع...') : label}
+        </span>
       </button>
     </>
   );
