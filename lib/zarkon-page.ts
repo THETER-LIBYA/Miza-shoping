@@ -23,6 +23,8 @@ export interface ZarkonProcessItem {
 }
 
 export interface ZarkonPageContent {
+  showInHome: boolean;
+  showInFooter: boolean;
   brandEn: string;
   nameAr: string;
   storeNameAr: string;
@@ -55,6 +57,8 @@ export interface ZarkonPageContent {
 }
 
 export const DEFAULT_ZARKON_PAGE_CONTENT: ZarkonPageContent = {
+  showInHome: true,
+  showInFooter: true,
   brandEn: ZARKON_COMPANY.brandEn,
   nameAr: ZARKON_COMPANY.nameAr,
   storeNameAr: ZARKON_COMPANY.storeNameAr,
@@ -204,6 +208,8 @@ export function normalizeZarkonPageContent(raw: unknown): ZarkonPageContent {
     : DEFAULT_ZARKON_PAGE_CONTENT.projectTypes;
 
   return {
+    showInHome: typeof o.showInHome === 'boolean' ? o.showInHome : true,
+    showInFooter: typeof o.showInFooter === 'boolean' ? o.showInFooter : true,
     brandEn: str('brandEn', 40),
     nameAr: str('nameAr', 120),
     storeNameAr: str('storeNameAr', 120),

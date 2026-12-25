@@ -4,7 +4,6 @@ import React, { useEffect } from 'react';
 import Link from 'next/link';
 import { Bell, Search } from 'lucide-react';
 import { useStore } from '@/context/store-context';
-import { ZARKON_COMPANY } from '@/lib/company';
 import { buildSafeMailHref, buildSafeTelHref } from '@/lib/public-settings';
 import type { AccountSection, AppTab } from '@/types/zarnix';
 import { ZarnixLogo } from '@/components/brand/zarnix-logo';
@@ -112,37 +111,39 @@ export function StoreAppShell() {
       </main>
 
       {/* Quiet Official ZARKON Footer */}
-      <footer className="mx-auto mt-6 max-w-4xl border-t border-[#702BE8]/12 px-4 py-6 text-center text-[11px] text-[#656583] sm:text-right">
-        <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-          <p className="font-bold text-[#17183F]">
-            {ZARKON_COMPANY.brandEn} — {ZARKON_COMPANY.nameAr}
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 font-semibold">
-            <Link href="/zarkon" className="text-[#4F20C7] hover:underline whitespace-nowrap">
-              عن الشركة وخدماتنا
-            </Link>
-            <span aria-hidden="true">·</span>
-            <a
-              href={buildSafeTelHref(storeSettings.store.support_phone)}
-              dir="ltr"
-              className="hover:text-[#17183F] tabular-nums"
-            >
-              {storeSettings.store.support_phone}
-            </a>
-            <span aria-hidden="true">·</span>
-            <a
-              href={buildSafeMailHref(storeSettings.store.support_email)}
-              dir="ltr"
-              className="hover:text-[#17183F]"
-            >
-              {storeSettings.store.support_email}
-            </a>
+      {storeSettings.zarkon.show_footer && (
+        <footer className="mx-auto mt-6 max-w-4xl border-t border-[#702BE8]/12 px-4 py-6 text-center text-[11px] text-[#656583] sm:text-right">
+          <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
+            <p className="font-bold text-[#17183F]">
+              {storeSettings.zarkon.brand_en} — {storeSettings.zarkon.name_ar}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 font-semibold">
+              <Link href="/zarkon" className="text-[#4F20C7] hover:underline whitespace-nowrap">
+                عن الشركة وخدماتنا
+              </Link>
+              <span aria-hidden="true">·</span>
+              <a
+                href={buildSafeTelHref(storeSettings.store.support_phone)}
+                dir="ltr"
+                className="hover:text-[#17183F] tabular-nums"
+              >
+                {storeSettings.store.support_phone}
+              </a>
+              <span aria-hidden="true">·</span>
+              <a
+                href={buildSafeMailHref(storeSettings.store.support_email)}
+                dir="ltr"
+                className="hover:text-[#17183F]"
+              >
+                {storeSettings.store.support_email}
+              </a>
+            </div>
           </div>
-        </div>
-        <p className="mt-1.5 text-[10px] text-[#7A7A99]">
-          {ZARKON_COMPANY.addressAr} · تأسست {ZARKON_COMPANY.foundedYear}
-        </p>
-      </footer>
+          <p className="mt-1.5 text-[10px] text-[#7A7A99]">
+            {storeSettings.zarkon.address_ar} · تأسست {storeSettings.zarkon.founded_year}
+          </p>
+        </footer>
+      )}
 
       {/* Fixed Bottom App Navigation */}
       <BottomNav />

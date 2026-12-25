@@ -5,6 +5,8 @@ import Link from 'next/link';
 import {
   Building2,
   ExternalLink,
+  Eye,
+  EyeOff,
   ImageIcon,
   Layers,
   ListChecks,
@@ -25,10 +27,12 @@ export function AdminZarkonView({
   accessToken,
   isStaffReady,
   onNotify,
+  onSettingsChanged,
 }: {
   accessToken: string | null;
   isStaffReady: boolean;
   onNotify: NotifyFn;
+  onSettingsChanged?: () => void;
 }) {
   const [section, setSection] = useState<'identity' | 'content' | 'services' | 'process'>('identity');
   const [content, setContent] = useState<ZarkonPageContent>(DEFAULT_ZARKON_PAGE_CONTENT);
@@ -106,6 +110,7 @@ export function AdminZarkonView({
         setContent(json.content);
         setProjectTypesText(json.content.projectTypes.join('\n'));
       }
+      onSettingsChanged?.();
       onNotify('تم حفظ تعديلات صفحة شركة زاركون ونشرها مباشرة.', 'success');
     } finally {
       setSaving(false);
@@ -164,6 +169,89 @@ export function AdminZarkonView({
           </>
         }
       />
+
+      {/* Storefront visibility controls */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-black text-slate-900">الظهور في واجهة المتجر</h3>
+            <p className="text-[11px] text-slate-500">
+              تحكّم بإظهار أو إخفاء بطاقة الشركة في الرئيسية والتذييل، ثم اضغط «حفظ ونشر».
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={content.showInHome}
+            onClick={() => setContent((c) => ({ ...c, showInHome: !c.showInHome }))}
+            className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-right transition ${
+              content.showInHome
+                ? 'border-emerald-200 bg-emerald-50/70'
+                : 'border-slate-200 bg-slate-50'
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              {content.showInHome ? (
+                <Eye className="h-4 w-4 shrink-0 text-emerald-600" />
+              ) : (
+                <EyeOff className="h-4 w-4 shrink-0 text-slate-400" />
+              )}
+              <div>
+                <p className="text-xs font-extrabold text-slate-900">بطاقة الشركة في الرئيسية</p>
+                <p className="text-[10px] font-semibold text-slate-500">
+                  {content.showInHome ? 'ظاهرة للعملاء أسفل الصفحة' : 'مخفية من الصفحة الرئيسية'}
+                </p>
+              </div>
+            </div>
+            <span
+              className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-black ${
+                content.showInHome
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-200 text-slate-600'
+              }`}
+            >
+              {content.showInHome ? 'مفعّل' : 'مخفي'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={content.showInFooter}
+            onClick={() => setContent((c) => ({ ...c, showInFooter: !c.showInFooter }))}
+            className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-right transition ${
+              content.showInFooter
+                ? 'border-emerald-200 bg-emerald-50/70'
+                : 'border-slate-200 bg-slate-50'
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              {content.showInFooter ? (
+                <Eye className="h-4 w-4 shrink-0 text-emerald-600" />
+              ) : (
+                <EyeOff className="h-4 w-4 shrink-0 text-slate-400" />
+              )}
+              <div>
+                <p className="text-xs font-extrabold text-slate-900">تذييل المتجر ورابط الشركة</p>
+                <p className="text-[10px] font-semibold text-slate-500">
+                  {content.showInFooter ? 'ظاهر أسفل صفحات المتجر' : 'مخفي من تذييل المتجر'}
+                </p>
+              </div>
+            </div>
+            <span
+              className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-black ${
+                content.showInFooter
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-200 text-slate-600'
+              }`}
+            >
+              {content.showInFooter ? 'مفعّل' : 'مخفي'}
+            </span>
+          </button>
+        </div>
+      </div>
 
       {/* Section tabs */}
       <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5">

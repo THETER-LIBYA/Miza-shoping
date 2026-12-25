@@ -34,6 +34,8 @@ const processSchema = z.object({
 });
 
 const contentSchema = z.object({
+  showInHome: z.boolean().optional().default(true),
+  showInFooter: z.boolean().optional().default(true),
   brandEn: z.string().trim().min(1).max(40),
   nameAr: z.string().trim().min(2).max(120),
   storeNameAr: z.string().trim().min(2).max(120),
@@ -100,10 +102,16 @@ export async function PUT(req: NextRequest) {
     action: 'zarkon_page_updated',
     target_table: 'app_settings',
     target_id: ZARKON_PAGE_SETTING_KEY,
-    after_state: { nameAr: normalized.nameAr, servicesCount: normalized.services.length },
+    after_state: {
+      nameAr: normalized.nameAr,
+      servicesCount: normalized.services.length,
+      showInHome: normalized.showInHome,
+      showInFooter: normalized.showInFooter,
+    },
   });
 
   revalidatePath('/zarkon');
+  revalidatePath('/');
 
   return NextResponse.json({ ok: true, content: normalized });
 }

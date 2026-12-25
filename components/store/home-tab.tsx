@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Building2, ChevronRight, ShoppingBag } from 'lucide-react';
 import { useStore } from '@/context/store-context';
-import { ZARKON_COMPANY } from '@/lib/company';
 import { isSafeHttpUrl } from '@/lib/format';
 import type { AccountSection, AppTab } from '@/types/zarnix';
 import { ProductCard } from './product-card';
@@ -37,6 +36,7 @@ export function HomeTab() {
     setSelectedCategoryId,
     setSelectedDeliveryFilter,
     status,
+    storeSettings,
   } = useStore();
 
   const heroSlides = useMemo(
@@ -340,40 +340,42 @@ export function HomeTab() {
       </section>
 
       {/* 6. ZARKON Parent Company Trust Banner */}
-      <section className="px-4 pt-1">
-        <div className="flex flex-col justify-between gap-4 rounded-[24px] bg-[#17183F] p-5 text-white sm:flex-row sm:items-center sm:p-6">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-xs font-bold text-[#C6B2FF]">
-              <Building2 className="h-4 w-4 shrink-0" />
-              <span>تطوير وتشغيل {ZARKON_COMPANY.brandEn}</span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">تأسست {ZARKON_COMPANY.foundedYear}</span>
+      {storeSettings.zarkon.show_home_card && (
+        <section className="px-4 pt-1">
+          <div className="flex flex-col justify-between gap-4 rounded-[24px] bg-[#17183F] p-5 text-white sm:flex-row sm:items-center sm:p-6">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#C6B2FF]">
+                <Building2 className="h-4 w-4 shrink-0" />
+                <span>تطوير وتشغيل {storeSettings.zarkon.brand_en}</span>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">تأسست {storeSettings.zarkon.founded_year}</span>
+              </div>
+              <h2 className="text-lg font-black leading-snug sm:text-xl">
+                {storeSettings.zarkon.name_ar}
+              </h2>
+              <p className="text-xs leading-relaxed text-white/75">
+                {storeSettings.zarkon.address_ar} — حلول جاهزة عبر ميزا شوب وتطوير مخصّص للمنصات والتطبيقات
+                والمنظومات.
+              </p>
             </div>
-            <h2 className="text-lg font-black leading-snug sm:text-xl">
-              {ZARKON_COMPANY.nameAr}
-            </h2>
-            <p className="text-xs leading-relaxed text-white/75">
-              {ZARKON_COMPANY.addressAr} — حلول جاهزة عبر ميزا شوب وتطوير مخصّص للمنصات والتطبيقات
-              والمنظومات.
-            </p>
+            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+              <Link
+                href="/zarkon"
+                className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-white px-4 py-2 text-xs font-extrabold text-[#17183F] transition hover:bg-[#EFEAFE] whitespace-nowrap"
+              >
+                <span>تعرف على الشركة</span>
+                <ArrowLeft className="h-3.5 w-3.5" />
+              </Link>
+              <Link
+                href="/zarkon#contact"
+                className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-white/25 px-4 py-2 text-xs font-extrabold text-white transition hover:bg-white/10 whitespace-nowrap"
+              >
+                اطلب مشروعاً مخصّصاً
+              </Link>
+            </div>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-            <Link
-              href="/zarkon"
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-white px-4 py-2 text-xs font-extrabold text-[#17183F] transition hover:bg-[#EFEAFE] whitespace-nowrap"
-            >
-              <span>تعرف على الشركة</span>
-              <ArrowLeft className="h-3.5 w-3.5" />
-            </Link>
-            <Link
-              href="/zarkon#contact"
-              className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-white/25 px-4 py-2 text-xs font-extrabold text-white transition hover:bg-white/10 whitespace-nowrap"
-            >
-              اطلب مشروعاً مخصّصاً
-            </Link>
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Subtle service readiness notice only if core DB isn't connected */}
       {!status.supabaseConfigured && (

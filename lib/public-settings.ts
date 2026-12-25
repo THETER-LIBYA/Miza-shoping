@@ -23,11 +23,21 @@ export interface PublicFeaturesInfo {
   reviews_enabled: boolean;
 }
 
+export interface PublicZarkonInfo {
+  show_home_card: boolean;
+  show_footer: boolean;
+  brand_en: string;
+  name_ar: string;
+  founded_year: number;
+  address_ar: string;
+}
+
 export interface PublicStoreSettings {
   store: PublicStoreInfo;
   payments: PublicPaymentsInfo;
   policies: PublicPoliciesInfo;
   features: PublicFeaturesInfo;
+  zarkon: PublicZarkonInfo;
 }
 
 export const HARD_MIN_TOPUP_LYD = 10;
@@ -56,6 +66,14 @@ export const DEFAULT_PUBLIC_SETTINGS: PublicStoreSettings = {
   },
   features: {
     reviews_enabled: false,
+  },
+  zarkon: {
+    show_home_card: true,
+    show_footer: true,
+    brand_en: ZARKON_COMPANY.brandEn,
+    name_ar: ZARKON_COMPANY.nameAr,
+    founded_year: ZARKON_COMPANY.foundedYear,
+    address_ar: ZARKON_COMPANY.addressAr,
   },
 };
 
@@ -136,6 +154,8 @@ export function normalizePublicSettings(
   const pp = getObj('payments_public');
   const pol = getObj('policies_public');
   const feat = getObj('features_public');
+  const zrk = getObj('zarkon_page_content');
+  const zrkYear = Number(zrk.foundedYear);
 
   const limits = sanitizeTopupLimits(
     pp.topup_min_lyd ?? sp.min_deposit_lyd,
@@ -184,6 +204,23 @@ export function normalizePublicSettings(
         typeof feat.reviews_enabled === 'boolean'
           ? feat.reviews_enabled
           : DEFAULT_PUBLIC_SETTINGS.features.reviews_enabled,
+    },
+    zarkon: {
+      show_home_card:
+        typeof zrk.showInHome === 'boolean'
+          ? zrk.showInHome
+          : DEFAULT_PUBLIC_SETTINGS.zarkon.show_home_card,
+      show_footer:
+        typeof zrk.showInFooter === 'boolean'
+          ? zrk.showInFooter
+          : DEFAULT_PUBLIC_SETTINGS.zarkon.show_footer,
+      brand_en: safeString(zrk.brandEn, DEFAULT_PUBLIC_SETTINGS.zarkon.brand_en, 40),
+      name_ar: safeString(zrk.nameAr, DEFAULT_PUBLIC_SETTINGS.zarkon.name_ar, 120),
+      founded_year:
+        Number.isFinite(zrkYear) && zrkYear >= 1990 && zrkYear <= 2100
+          ? Math.floor(zrkYear)
+          : DEFAULT_PUBLIC_SETTINGS.zarkon.founded_year,
+      address_ar: safeString(zrk.addressAr, DEFAULT_PUBLIC_SETTINGS.zarkon.address_ar, 220),
     },
   };
 }

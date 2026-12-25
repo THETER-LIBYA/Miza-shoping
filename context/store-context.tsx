@@ -171,6 +171,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           payments: data.payments,
           policies: data.policies,
           features: data.features ?? DEFAULT_PUBLIC_SETTINGS.features,
+          zarkon: data.zarkon ?? DEFAULT_PUBLIC_SETTINGS.zarkon,
         });
       }
       if (data?.deliveryMeta && typeof data.deliveryMeta === 'object') {
