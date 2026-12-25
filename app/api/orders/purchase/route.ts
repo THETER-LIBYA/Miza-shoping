@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { checkRateLimit, logSecurityEvent, requireAuthenticatedUser } from '@/lib/security/guards';
 import { hasValidStepUp } from '@/lib/security/step-up';
-import { dispatchPushToUsers } from '@/lib/web-push';
+import { notifyStaff, notifyUsers } from '@/lib/notifications-hub';
 
 const purchaseSchema = z.object({
   items: z
@@ -102,20 +102,49 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'تعذر إتمام عملية الشراء حالياً.' }, { status: 500 });
   }
 
+  const resultObj = (data ?? {}) as {
+    status?: string;
+    order_id?: string;
+    order_number?: string;
+    total_lyd?: number;
+    new_balance?: number;
+  };
+  const isNewOrder = resultObj.status !== 'already_processed';
+  const orderNumber = resultObj.order_number || '';
+  const totalLyd = Number(resultObj.total_lyd ?? 0);
+  const newBalance = resultObj.new_balance;
+  const orderId = resultObj.order_id || crypto.randomUUID();
+  const itemsCount = parsed.data.items.reduce((acc, i) => acc + i.quantity, 0);
+
   await Promise.all([
     logSecurityEvent(auth.supabase, req, {
       user_id: auth.userId,
       event_type: 'wallet_purchase_completed',
       severity: 'info',
-      metadata: { itemsCount: parsed.data.items.length },
+      metadata: { itemsCount: parsed.data.items.length, order_id: orderId, order_number: orderNumber },
     }),
-    dispatchPushToUsers(auth.supabase, [auth.userId], {
-      title: 'تم تأكيد طلبك بنجاح',
-      body: 'تم خصم قيمة الطلب من محفظتك وتجهيز تفاصيل التسليم في حسابك.',
-      category: 'order',
-      action_href: '/?tab=account&section=orders',
-      tag: 'zarnix-order',
-    }),
+    ...(isNewOrder
+      ? [
+          notifyUsers(auth.supabase, [auth.userId], {
+            title: orderNumber ? `تم تأكيد طلبك #${orderNumber}` : 'تم تأكيد طلبك بنجاح',
+            body: `تم خصم ${totalLyd.toFixed(2)} د.ل من محفظتك${newBalance !== undefined ? ` (الرصيد المتبقي: ${Number(newBalance).toFixed(2)} د.ل)` : ''}. يمكنك متابعة التسليم من مشترياتي.`,
+            category: 'order',
+            actionHref: '/?tab=account&section=orders',
+            tag: `miza-order-confirm-${orderId}`,
+            insertInApp: false, // atomic_wallet_purchase already inserts customer's in-app row
+            sendPush: true,
+          }),
+          notifyStaff(auth.supabase, {
+            title: orderNumber ? `طلب جديد مدفوع #${orderNumber}` : 'طلب جديد مدفوع',
+            body: `تم شراء (${itemsCount}) منتج بقيمة ${totalLyd.toFixed(2)} د.ل من المحفظة وجاهز للمراجعة والتسليم.`,
+            category: 'order',
+            actionHref: '/admin?tab=orders',
+            tag: `miza-staff-order-${orderId}`,
+            insertInApp: true,
+            sendPush: true,
+          }),
+        ]
+      : []),
   ]);
 
   return NextResponse.json({ ok: true, result: data });

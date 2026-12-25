@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Bell,
+  BellOff,
+  BellRing,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -18,6 +20,13 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
+import { useStore } from '@/context/store-context';
+import {
+  isIosNonStandaloneBrowser,
+  playNotificationChime,
+  subscribeBrowserToPush,
+  unsubscribeBrowserFromPush,
+} from '@/lib/biometrics-client';
 import { formatArabicDate } from '@/lib/format';
 import { adminHeaders, type NotifyFn } from './admin-types';
 import {
@@ -449,7 +458,7 @@ const QUICK_TEMPLATES: Array<{
     label: 'تذكير شحن المحفظة',
     category: 'wallet',
     title: 'اشحن محفظتك في ميزا شوب بسهولة',
-    body: 'أصبح شحن رصيد المحفظة عبر MyPay متاحاً فوراً لتسريع طلباتك واستلام مشاريعك الرقمية.',
+    body: 'أصبح شحن رصيد المحفظة متاحاً فوراً لتسريع طلباتك واستلام مشاريعك الرقمية.',
     href: '/?tab=account',
   },
   {
@@ -477,6 +486,7 @@ export function AdminNotificationsView({
   isStaffReady: boolean;
   onNotify: NotifyFn;
 }) {
+  const { status, user } = useStore();
   const [items, setItems] = useState<NotificationLog[]>([]);
   const [stats, setStats] = useState<NotificationStats>({
     totalSent: 0,
@@ -486,6 +496,10 @@ export function AdminNotificationsView({
     pushUsersCount: 0,
   });
   const [pushConfigured, setPushConfigured] = useState(false);
+  const [devicePushActive, setDevicePushActive] = useState(false);
+  const [devicePushBusy, setDevicePushBusy] = useState(false);
+  const [devicePerm, setDevicePerm] = useState<'default' | 'granted' | 'denied' | 'unsupported'>('default');
+  const [devicePushHint, setDevicePushHint] = useState<string | null>(null);
   const [users, setUsers] = useState<SelectableUser[]>([]);
   const [loading, setLoading] = useState(false);
   const [mode, setMode] = useState<'all' | 'buyers' | 'staff' | 'single'>('all');
@@ -505,6 +519,23 @@ export function AdminNotificationsView({
   const [readFilter, setReadFilter] = useState<'all' | 'read' | 'unread'>('all');
   const [delItem, setDelItem] = useState<NotificationLog | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const syncDevicePushState = useCallback(async () => {
+    if (typeof window === 'undefined') return;
+    if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+      setDevicePerm('unsupported');
+      setDevicePushActive(false);
+      return;
+    }
+    setDevicePerm(Notification.permission);
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = await reg?.pushManager?.getSubscription();
+      setDevicePushActive(Boolean(sub));
+    } catch {
+      setDevicePushActive(false);
+    }
+  }, []);
 
   const load = useCallback(async () => {
     if (!isStaffReady) return;
@@ -543,9 +574,58 @@ export function AdminNotificationsView({
   }, [accessToken, isStaffReady, onNotify]);
 
   useEffect(() => {
-    const t = window.setTimeout(() => void load(), 0);
+    const t = window.setTimeout(() => {
+      void load();
+      void syncDevicePushState();
+    }, 0);
     return () => window.clearTimeout(t);
-  }, [load]);
+  }, [load, syncDevicePushState]);
+
+  const handleEnableDevicePush = async () => {
+    setDevicePushHint(null);
+    if (!user) {
+      const msg = 'سجّل دخول حساب المدير (الهاتف أو البريد) أولاً لربط جهازك بالإشعارات الخارجية.';
+      setDevicePushHint(msg);
+      onNotify(msg, 'info');
+      return;
+    }
+    if (!status.vapidPublicKey) {
+      const msg = 'مفاتيح Web Push (VAPID) غير مضبوطة على الخادم بعد.';
+      setDevicePushHint(msg);
+      onNotify(msg, 'error');
+      return;
+    }
+    setDevicePushBusy(true);
+    try {
+      const result = await subscribeBrowserToPush(status.vapidPublicKey, accessToken);
+      await syncDevicePushState();
+      if (result.ok) {
+        setDevicePushHint(null);
+        playNotificationChime();
+        onNotify('تم تفعيل الإشعارات الخارجية على هذا الجهاز بنجاح! ستصلك حتى عند إغلاق لوحة التحكم.', 'success');
+        await load();
+      } else {
+        const msg = result.error || 'تعذر تفعيل الإشعارات الخارجية على هذا الجهاز.';
+        setDevicePushHint(msg);
+        onNotify(msg, 'error');
+      }
+    } finally {
+      setDevicePushBusy(false);
+    }
+  };
+
+  const handleDisableDevicePush = async () => {
+    setDevicePushBusy(true);
+    try {
+      await unsubscribeBrowserFromPush(accessToken);
+      await syncDevicePushState();
+      setDevicePushHint(null);
+      onNotify('تم إيقاف الإشعارات الخارجية لهذا الجهاز', 'info');
+      await load();
+    } finally {
+      setDevicePushBusy(false);
+    }
+  };
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -568,15 +648,22 @@ export function AdminNotificationsView({
       });
       const data = (await res.json().catch(() => ({}))) as {
         count?: number;
-        push?: { sent?: number; failed?: number };
+        push?: { sent?: number; failed?: number; totalDevices?: number; configured?: boolean };
         error?: string;
       };
       if (!res.ok) {
         onNotify(data.error || 'تعذر إرسال الإشعار', 'error');
         return;
       }
-      const pushNote = sendPush && data.push?.sent ? ` (وصل Push إلى ${data.push.sent} جهاز)` : '';
-      onNotify(`تم إرسال الإشعار الفوري إلى ${data.count ?? 1} مستلم${pushNote}`, 'success');
+      const p = data.push;
+      const pushNote = !sendPush
+        ? ''
+        : !p?.configured
+          ? ' (Web Push غير مضبوط على الخادم)'
+          : (p.totalDevices ?? 0) === 0
+            ? ' (لا توجد أجهزة Push نشطة للمستلمين حالياً)'
+            : ` (Push: وصل إلى ${p.sent ?? 0} من أصل ${p.totalDevices}${p.failed ? ` · فشل ${p.failed}` : ''})`;
+      onNotify(`تم إرسال الإشعار إلى ${data.count ?? 1} مستلم${pushNote}`, 'success');
       setTitle('');
       setBody('');
       setActionHref('');
@@ -596,28 +683,36 @@ export function AdminNotificationsView({
         headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           target_mode: 'self_test',
-          title_ar: title.trim() || 'تحقق وصول إشعارات MIZA Control',
-          body_ar: body.trim() || 'رسالة تأكيد مباشرة للتحقق من وصول تنبيهات لوحة التحكم وWeb Push إلى جهازك بنجاح.',
+          title_ar: title.trim() || 'تأكيد وصول إشعارات MIZA Control',
+          body_ar: body.trim() || 'رسالة تأكيد مباشرة للتحقق من وصول تنبيهات لوحة التحكم والإشعارات الخارجية حتى في الخلفية.',
           category,
-          action_href: actionHref.trim() || '/admin',
+          action_href: actionHref.trim() || '/admin?tab=notifications',
           send_push: true,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
-        push?: { sent?: number; skipped?: number };
+        push?: { sent?: number; failed?: number; totalDevices?: number; configured?: boolean };
         error?: string;
       };
       if (!res.ok) {
         onNotify(data.error || 'تعذر إرسال تنبيه التحقق', 'error');
         return;
       }
-      const sentPush = data.push?.sent ?? 0;
-      onNotify(
-        sentPush > 0
-          ? `تم التحقق بنجاح: وصل التنبيه لجرس الإدارة و${sentPush} جهاز عبر Push!`
-          : 'تم إرسال تنبيه التحقق لجرس الإدارة (فعّل إشعارات المتصفح من حسابك لتفعيل Push).',
-        'success'
-      );
+      const p = data.push;
+      const sentPush = p?.sent ?? 0;
+      playNotificationChime();
+      if (sentPush > 0) {
+        onNotify(
+          `تم الإرسال بنجاح: وصل للجرس ولـ ${sentPush} جهاز عبر الإشعارات الخارجية (Push)!`,
+          'success'
+        );
+      } else if (!p?.configured) {
+        onNotify('وصل التنبيه للجرس الداخلي، لكن مفاتيح VAPID غير مضافة على الخادم.', 'info');
+      } else if ((p.totalDevices ?? 0) === 0) {
+        onNotify('وصل للجرس الداخلي. اضغط "تفعيل إشعارات هذا الجهاز" بالأعلى لتفعيل Push الخارجي.', 'info');
+      } else {
+        onNotify(`وصل للجرس، لكن فشل الإرسال الخارجي (${p.failed ?? 0} جهاز). أعد تفعيل إشعارات الجهاز.`, 'error');
+      }
       await load();
     } finally {
       setTestingSelf(false);
@@ -724,6 +819,78 @@ export function AdminNotificationsView({
               icon={ShieldCheck}
               accent={pushConfigured ? 'emerald' : 'amber'}
             />
+          </div>
+
+          {/* Direct Admin Device Web Push Activation Card */}
+          <div className="rounded-2xl border border-[#702BE8]/20 bg-gradient-to-l from-[#F7F3FF] to-white p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                    devicePushActive
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-[#702BE8]/10 text-[#702BE8]'
+                  }`}
+                >
+                  {devicePushActive ? (
+                    <BellRing className="h-5 w-5" />
+                  ) : (
+                    <BellOff className="h-5 w-5" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-black text-[#17183F]">
+                    {devicePushActive
+                      ? 'إشعارات هذا الجهاز الخارجية مفعّلة'
+                      : 'فعّل إشعارات لوحة التحكم الخارجية على هذا الجهاز'}
+                  </p>
+                  <p className="mt-0.5 text-[11px] font-medium text-slate-600">
+                    {devicePushActive
+                      ? 'ستصلك إشعارات الطلبات الجديدة، الإيداعات، وتذاكر الدعم من أعلى الشاشة حتى عند إغلاق المتصفح.'
+                      : 'مطلوب مرة واحدة فقط على كل هاتف أو كمبيوتر لاستلام تنبيهات الطلبات والشحن والدعم في الخلفية.'}
+                  </p>
+                  <p className="mt-1 text-[10px] font-semibold text-slate-400">
+                    ملاحظة: اشتراك الإشعارات يرتبط بالرابط المفتوح حالياً (zarkon.ly يختلف عن www.zarkon.ly)؛ فعّله على نفس الرابط الذي تتصفح منه لوحة التحكم.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {devicePushActive ? (
+                  <button
+                    type="button"
+                    disabled={devicePushBusy}
+                    onClick={() => void handleDisableDevicePush()}
+                    className="rounded-xl border border-rose-200 bg-white px-4 py-2 text-xs font-extrabold text-rose-700 hover:bg-rose-50 disabled:opacity-60"
+                  >
+                    {devicePushBusy ? '...' : 'إيقاف على هذا الجهاز'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={devicePushBusy}
+                    onClick={() => void handleEnableDevicePush()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#702BE8] px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#5B21B6] disabled:opacity-60"
+                  >
+                    {devicePushBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <BellRing className="h-3.5 w-3.5" />
+                    )}
+                    <span>{devicePushBusy ? 'جارٍ التفعيل...' : 'تفعيل إشعارات هذا الجهاز'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+            {(devicePushHint ||
+              devicePerm === 'denied' ||
+              (isIosNonStandaloneBrowser() && !devicePushActive)) && (
+              <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
+                {devicePushHint ||
+                  (devicePerm === 'denied'
+                    ? 'إذن الإشعارات محظور لهذا الموقع في المتصفح. افتح أيقونة القفل/الإعدادات بجانب رابط zarkon.ly واسمح بالإشعارات ثم أعد المحاولة.'
+                    : 'على iPhone/iPad: اضغط زر المشاركة ثم "إضافة إلى الشاشة الرئيسية" وافتح لوحة الإدارة من التطبيق لتفعيل إشعارات الخلفية.')}
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">

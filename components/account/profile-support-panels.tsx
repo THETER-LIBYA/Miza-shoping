@@ -152,7 +152,7 @@ export function EditProfilePanel() {
 }
 
 export function SupportPanel() {
-  const { user, orders, setAuthModalOpen, showToast, status, storeSettings } = useStore();
+  const { user, accessToken, orders, setAuthModalOpen, showToast, status, storeSettings } = useStore();
   const [tickets, setTickets] = useState<TicketRow[]>([]);
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
@@ -204,39 +204,48 @@ export function SupportPanel() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const supabase = getSupabaseBrowserClient();
-    if (!supabase || !status.supabaseConfigured) {
+    if (!status.supabaseConfigured) {
       showToast('خدمة تذاكر الدعم تتطلب ربط Supabase.', 'error');
       return;
     }
     setCreating(true);
     try {
-      const ticketNumber = `TK-${Math.floor(100000 + Math.random() * 900000)}`;
-      const { data: ticket, error } = await supabase
-        .from('support_tickets')
-        .insert({
-          ticket_number: ticketNumber,
-          user_id: user.id,
-          order_id: orderId || null,
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'ZarnixStore',
+      };
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+      const res = await fetch('/api/support/tickets', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
           subject_ar: subject.trim(),
-        })
-        .select()
-        .single();
-      if (error || !ticket) {
-        showToast('تعذر فتح التذكرة حالياً.', 'error');
+          message_body: message.trim(),
+          order_id: orderId || null,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        ticket?: { ticket_number?: string };
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        showToast(data.error || 'تعذر فتح التذكرة حالياً.', 'error');
         return;
       }
-      await supabase.from('support_messages').insert({
-        ticket_id: ticket.id,
-        sender_id: user.id,
-        is_staff_reply: false,
-        message_body: message.trim(),
-      });
       setSubject('');
       setMessage('');
       setOrderId('');
-      showToast(`تم فتح التذكرة رقم ${ticketNumber}`, 'success');
+      showToast(
+        data.ticket?.ticket_number
+          ? `تم فتح التذكرة رقم ${data.ticket.ticket_number}`
+          : 'تم فتح التذكرة بنجاح',
+        'success'
+      );
       await loadTickets();
+    } catch {
+      showToast('حدث خطأ في الاتصال بالخادم.', 'error');
     } finally {
       setCreating(false);
     }
@@ -325,16 +334,24 @@ export function SupportPanel() {
                   type="button"
                   onClick={async () => {
                     const body = replyText[t.id]?.trim();
-                    const supabase = getSupabaseBrowserClient();
-                    if (!body || !supabase) return;
-                    const { error: replyErr } = await supabase.from('support_messages').insert({
-                      ticket_id: t.id,
-                      sender_id: user.id,
-                      is_staff_reply: false,
-                      message_body: body,
+                    if (!body) return;
+                    const headers: Record<string, string> = {
+                      'Content-Type': 'application/json',
+                      'X-Requested-With': 'ZarnixStore',
+                    };
+                    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+                    const res = await fetch('/api/support/tickets', {
+                      method: 'PATCH',
+                      credentials: 'include',
+                      headers,
+                      body: JSON.stringify({
+                        ticket_id: t.id,
+                        message_body: body,
+                      }),
                     });
-                    if (replyErr) {
-                      showToast('تعذر إرسال الرد حالياً. حاول مجدداً.', 'error');
+                    const data = (await res.json().catch(() => ({}))) as { error?: string };
+                    if (!res.ok) {
+                      showToast(data.error || 'تعذر إرسال الرد حالياً. حاول مجدداً.', 'error');
                       return;
                     }
                     setReplyText((p) => ({ ...p, [t.id]: '' }));

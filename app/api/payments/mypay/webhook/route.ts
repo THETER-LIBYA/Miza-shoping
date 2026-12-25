@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyMyPaySignature } from '@/lib/mypay';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
+import { notifyStaff, notifyUsers } from '@/lib/notifications-hub';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -137,16 +138,54 @@ export async function POST(req: NextRequest) {
       .update({ processed: true, processing_error: null, processed_at: new Date().toISOString() })
       .eq('event_id', eventId);
 
+    const creditResult = (data ?? {}) as { status?: string; new_balance?: number };
+    if (creditResult.status === 'credited') {
+      const { data: depRow } = await supabaseAdmin
+        .from('wallet_deposits')
+        .select('user_id, amount_lyd')
+        .eq('id', depositId)
+        .maybeSingle();
+      if (depRow?.user_id) {
+        const amt = Number(depRow.amount_lyd ?? amount);
+        const balText =
+          creditResult.new_balance !== undefined
+            ? ` (الرصيد الجديد: ${Number(creditResult.new_balance).toFixed(2)} د.ل)`
+            : '';
+        await Promise.allSettled([
+          notifyUsers(supabaseAdmin, [depRow.user_id], {
+            title: 'تم شحن محفظتك بنجاح',
+            body: `تمت إضافة ${amt.toFixed(2)} د.ل إلى رصيد محفظتك${balText}.`,
+            category: 'wallet',
+            actionHref: '/?tab=account&section=wallet',
+            tag: `miza-deposit-ok-${depositId}`,
+            insertInApp: false, // atomic_credit_deposit already inserts customer's in-app row
+            sendPush: true,
+          }),
+          notifyStaff(supabaseAdmin, {
+            title: `إيداع ناجح بقيمة ${amt.toFixed(2)} د.ل`,
+            body: 'تم تأكيد شحن محفظة عميل وإضافة الرصيد تلقائياً.',
+            category: 'wallet',
+            actionHref: '/admin?tab=payments',
+            tag: `miza-staff-deposit-${depositId}`,
+            insertInApp: true,
+            sendPush: true,
+          }),
+        ]);
+      }
+    }
+
     return NextResponse.json({ ok: true, result: data });
   }
 
   const terminalStatus = resolveTerminalStatus(event, status);
   if (terminalStatus) {
-    await supabaseAdmin
+    const { data: updatedDep } = await supabaseAdmin
       .from('wallet_deposits')
       .update({ status: terminalStatus })
       .eq('id', depositId)
-      .eq('status', 'pending');
+      .eq('status', 'pending')
+      .select('user_id, amount_lyd')
+      .maybeSingle();
 
     await supabaseAdmin
       .from('payment_transactions')
@@ -156,6 +195,24 @@ export async function POST(req: NextRequest) {
         raw_response: payload,
       })
       .eq('deposit_id', depositId);
+
+    if (updatedDep?.user_id) {
+      const statusLabel =
+        terminalStatus === 'cancelled'
+          ? 'ملغاة'
+          : terminalStatus === 'expired'
+          ? 'منتهية الصلاحية'
+          : 'لم تكتمل';
+      await notifyUsers(supabaseAdmin, [updatedDep.user_id], {
+        title: `عملية شحن المحفظة ${statusLabel}`,
+        body: `تعذر إتمام عملية شحن بمبلغ ${Number(updatedDep.amount_lyd ?? amount).toFixed(2)} د.ل. يمكنك المحاولة مرة أخرى من صفحة المحفظة.`,
+        category: 'wallet',
+        actionHref: '/?tab=account&section=wallet',
+        tag: `miza-deposit-${terminalStatus}-${depositId}`,
+        insertInApp: true,
+        sendPush: true,
+      }).catch(() => undefined);
+    }
   }
 
   await supabaseAdmin

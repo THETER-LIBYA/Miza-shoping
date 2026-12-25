@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireStaff, writeAuditLog } from '@/lib/admin-auth';
 import { isSafeRelativeOrHttpUrl } from '@/lib/security/guards';
-import { dispatchPushToUsers, isWebPushConfigured } from '@/lib/web-push';
+import { isWebPushConfigured } from '@/lib/web-push';
+import { notifyUsers } from '@/lib/notifications-hub';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,31 +13,147 @@ export async function GET(req: NextRequest) {
 
   const scope = req.nextUrl.searchParams.get('scope');
 
-  // Top-bar bell scope: current staff user's own notifications
+  // Top-bar bell scope: staff user's notifications + real live pending operations from DB
   if (scope === 'mine') {
-    if (!auth.userId) {
-      return NextResponse.json(
-        { items: [], unreadCount: 0 },
-        { headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
-    const [{ data: mine, error }, { count: unreadCount }] = await Promise.all([
+    const [
+      mineRes,
+      unreadRes,
+      pendingOrdersRes,
+      openTicketsRes,
+      pendingDepositsRes,
+      staffPushRes,
+    ] = await Promise.all([
+      auth.userId
+        ? auth.supabase
+            .from('notifications')
+            .select('id, title_ar, body_ar, category, action_href, is_read, created_at')
+            .eq('user_id', auth.userId)
+            .order('created_at', { ascending: false })
+            .limit(20)
+        : Promise.resolve({ data: [], error: null }),
+      auth.userId
+        ? auth.supabase
+            .from('notifications')
+            .select('id', { count: 'exact', head: true })
+            .eq('user_id', auth.userId)
+            .eq('is_read', false)
+        : Promise.resolve({ count: 0 }),
       auth.supabase
-        .from('notifications')
-        .select('id, title_ar, body_ar, category, action_href, is_read, created_at')
-        .eq('user_id', auth.userId)
+        .from('orders')
+        .select('id, order_number, total_lyd, status, created_at, profiles(full_name, phone)', { count: 'exact' })
+        .in('status', ['processing', 'preparing'])
         .order('created_at', { ascending: false })
-        .limit(20),
+        .limit(10),
       auth.supabase
-        .from('notifications')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', auth.userId)
-        .eq('is_read', false),
+        .from('support_tickets')
+        .select('id, ticket_number, subject_ar, status, created_at', { count: 'exact' })
+        .in('status', ['open', 'in_progress'])
+        .order('created_at', { ascending: false })
+        .limit(10),
+      auth.supabase
+        .from('wallet_deposits')
+        .select('id, amount_lyd, status, created_at', { count: 'exact' })
+        .eq('status', 'pending')
+        .order('created_at', { ascending: false })
+        .limit(10),
+      auth.userId
+        ? auth.supabase
+            .from('push_subscriptions')
+            .select('id', { count: 'exact', head: true })
+            .eq('user_id', auth.userId)
+            .eq('is_active', true)
+        : Promise.resolve({ count: 0 }),
     ]);
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (mineRes.error) {
+      return NextResponse.json({ error: mineRes.error.message }, { status: 500 });
+    }
+
+    const liveAlerts: Array<{
+      id: string;
+      kind: 'order' | 'ticket' | 'deposit';
+      title_ar: string;
+      body_ar: string;
+      tab: 'orders' | 'reviews' | 'payments';
+      created_at: string;
+    }> = [];
+
+    for (const o of (pendingOrdersRes.data ?? []) as Array<{
+      id: string;
+      order_number: string;
+      total_lyd: number;
+      status: string;
+      created_at: string;
+      profiles?: { full_name?: string; phone?: string } | Array<{ full_name?: string; phone?: string }> | null;
+    }>) {
+      const prof = Array.isArray(o.profiles) ? o.profiles[0] : o.profiles;
+      const buyer = prof?.full_name?.trim() || prof?.phone?.trim() || 'عميل';
+      const stLabel = o.status === 'preparing' ? 'قيد التجهيز' : 'قيد المعالجة';
+      liveAlerts.push({
+        id: `live-order-${o.id}`,
+        kind: 'order',
+        title_ar: `طلب #${o.order_number} (${stLabel})`,
+        body_ar: `${buyer} · بقيمة ${Number(o.total_lyd ?? 0).toFixed(2)} د.ل — بانتظار التنفيذ والتسليم.`,
+        tab: 'orders',
+        created_at: o.created_at,
+      });
+    }
+
+    for (const t of (openTicketsRes.data ?? []) as Array<{
+      id: string;
+      ticket_number: string;
+      subject_ar: string;
+      status: string;
+      created_at: string;
+    }>) {
+      liveAlerts.push({
+        id: `live-ticket-${t.id}`,
+        kind: 'ticket',
+        title_ar: `تذكرة دعم مفتوحة #${t.ticket_number}`,
+        body_ar: t.subject_ar || 'رسالة جديدة من عميل بانتظار الرد.',
+        tab: 'reviews',
+        created_at: t.created_at,
+      });
+    }
+
+    for (const d of (pendingDepositsRes.data ?? []) as Array<{
+      id: string;
+      amount_lyd: number;
+      status: string;
+      created_at: string;
+    }>) {
+      liveAlerts.push({
+        id: `live-deposit-${d.id}`,
+        kind: 'deposit',
+        title_ar: `إيداع قيد الانتظار (${Number(d.amount_lyd ?? 0).toFixed(2)} د.ل)`,
+        body_ar: 'عملية شحن محفظة لم تُحسم بعد — اضغط للمتابعة أو المطابقة.',
+        tab: 'payments',
+        created_at: d.created_at,
+      });
+    }
+
+    liveAlerts.sort((a, b) => b.created_at.localeCompare(a.created_at));
+
+    const unreadCount = unreadRes.count ?? 0;
+    const pendingOrdersCount = pendingOrdersRes.count ?? 0;
+    const openTicketsCount = openTicketsRes.count ?? 0;
+    const pendingDepositsCount = pendingDepositsRes.count ?? 0;
+    const totalAttention = unreadCount + pendingOrdersCount + openTicketsCount + pendingDepositsCount;
+
     return NextResponse.json(
-      { items: mine ?? [], unreadCount: unreadCount ?? 0 },
+      {
+        items: mineRes.data ?? [],
+        unreadCount,
+        liveAlerts,
+        liveCounts: {
+          pendingOrders: pendingOrdersCount,
+          openTickets: openTicketsCount,
+          pendingDeposits: pendingDepositsCount,
+        },
+        totalAttention,
+        staffPushDevices: staffPushRes.count ?? 0,
+        pushConfigured: isWebPushConfigured(),
+      },
       { headers: { 'Cache-Control': 'no-store' } }
     );
   }
@@ -175,25 +292,20 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const rows = recipientIds.map((uid) => ({
-    user_id: uid,
-    title_ar: parsed.data.title_ar.trim(),
-    body_ar: parsed.data.body_ar.trim(),
+  const notifyResult = await notifyUsers(auth.supabase, recipientIds, {
+    title: parsed.data.title_ar.trim(),
+    body: parsed.data.body_ar.trim(),
     category: parsed.data.category,
-    action_href: safeHref,
-  }));
+    actionHref: safeHref,
+    tag: `miza-admin-${parsed.data.target_mode}-${Date.now()}`,
+    insertInApp: true,
+    sendPush: parsed.data.send_push,
+    forcePush: parsed.data.target_mode === 'self_test',
+  });
 
-  const { error } = await auth.supabase.from('notifications').insert(rows);
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-
-  const pushResult = parsed.data.send_push
-    ? await dispatchPushToUsers(auth.supabase, recipientIds, {
-        title: parsed.data.title_ar.trim(),
-        body: parsed.data.body_ar.trim(),
-        category: parsed.data.category,
-        action_href: safeHref,
-      })
-    : { sent: 0, failed: 0, skipped: recipientIds.length };
+  if (notifyResult.inAppError) {
+    return NextResponse.json({ error: notifyResult.inAppError }, { status: 400 });
+  }
 
   await writeAuditLog(auth.supabase, {
     actor_id: auth.userId,
@@ -204,13 +316,16 @@ export async function POST(req: NextRequest) {
     target_table: 'notifications',
     after_state: {
       target_mode: parsed.data.target_mode,
-      count: rows.length,
+      count: recipientIds.length,
       title_ar: parsed.data.title_ar,
-      push: pushResult,
+      push: notifyResult.push,
     },
   });
 
-  return NextResponse.json({ ok: true, count: rows.length, push: pushResult }, { status: 201 });
+  return NextResponse.json(
+    { ok: true, count: recipientIds.length, push: notifyResult.push },
+    { status: 201 }
+  );
 }
 
 const patchSchema = z.object({

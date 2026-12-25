@@ -6,7 +6,7 @@ import {
   orderOnboardingKey,
 } from '@/lib/delivery-onboarding';
 import { checkRateLimit, logSecurityEvent, requireAuthenticatedUser } from '@/lib/security/guards';
-import { dispatchPushToUsers } from '@/lib/web-push';
+import { notifyStaff } from '@/lib/notifications-hub';
 
 const onboardingSchema = z.object({
   order_id: z.string().uuid(),
@@ -154,38 +154,19 @@ export async function POST(req: NextRequest) {
   }
 
   // Notify all admins immediately so they never miss a buyer submission
-  const { data: adminRoles } = await auth.supabase
-    .from('user_roles')
-    .select('user_id')
-    .in('role', ['super_admin', 'admin']);
-  const adminIds = Array.from(
-    new Set((adminRoles ?? []).map((r) => r.user_id as string).filter(Boolean))
-  );
-
-  if (adminIds.length > 0) {
-    const title = previous
-      ? `تحديث بيانات تجهيز الطلب #${orderRow.order_number}`
-      : `وصلت بيانات تجهيز الطلب #${orderRow.order_number}`;
-    const bodyText = `أرسل العميل بيانات تجهيز "${itemRow.title_snapshot}"${cleanEmail ? ` (${cleanEmail})` : ''}.`;
-    await Promise.all([
-      auth.supabase.from('notifications').insert(
-        adminIds.map((uid) => ({
-          user_id: uid,
-          title_ar: title,
-          body_ar: bodyText,
-          category: 'order',
-          action_href: '/admin',
-        }))
-      ),
-      dispatchPushToUsers(auth.supabase, adminIds, {
-        title,
-        body: bodyText,
-        category: 'order',
-        action_href: '/admin',
-        tag: `miza-onboarding-${orderRow.id}`,
-      }),
-    ]);
-  }
+  const title = previous
+    ? `تحديث بيانات تجهيز الطلب #${orderRow.order_number}`
+    : `وصلت بيانات تجهيز الطلب #${orderRow.order_number}`;
+  const bodyText = `أرسل العميل بيانات تجهيز "${itemRow.title_snapshot}"${cleanEmail ? ` (${cleanEmail})` : ''}.`;
+  await notifyStaff(auth.supabase, {
+    title,
+    body: bodyText,
+    category: 'order',
+    actionHref: '/admin?tab=orders',
+    tag: `miza-onboarding-${orderRow.id}-${Date.now()}`,
+    insertInApp: true,
+    sendPush: true,
+  });
 
   await logSecurityEvent(auth.supabase, req, {
     user_id: auth.userId,

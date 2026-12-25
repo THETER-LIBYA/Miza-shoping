@@ -4,6 +4,7 @@ import { fetchMyPayPaymentStatus, isMyPayConfigured } from '@/lib/mypay';
 import { checkRateLimit, requireAuthenticatedUser, verifySameOrigin } from '@/lib/security/guards';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
 import { hasValidAdminGate } from '@/lib/security/admin-gate';
+import { notifyStaff, notifyUsers } from '@/lib/notifications-hub';
 
 const schema = z.object({
   deposit_id: z.string().uuid(),
@@ -108,7 +109,7 @@ export async function POST(req: NextRequest) {
     const paidAmount = Number(enquiry.data.amount ?? deposit.amount_lyd);
     const currency = String(enquiry.data.currency ?? deposit.currency ?? 'LYD').toUpperCase();
 
-    const { error: creditErr } = await supabaseAdmin.rpc('atomic_credit_deposit', {
+    const { data: creditData, error: creditErr } = await supabaseAdmin.rpc('atomic_credit_deposit', {
       p_deposit_id: deposit.id,
       p_provider_tx_id: providerTxId,
       p_paid_amount: paidAmount,
@@ -127,6 +128,34 @@ export async function POST(req: NextRequest) {
         raw_response: enquiry.data,
       })
       .eq('deposit_id', deposit.id);
+
+    const creditResult = (creditData ?? {}) as { status?: string; new_balance?: number };
+    if (creditResult.status === 'credited') {
+      const balText =
+        creditResult.new_balance !== undefined
+          ? ` (الرصيد الجديد: ${Number(creditResult.new_balance).toFixed(2)} د.ل)`
+          : '';
+      await Promise.allSettled([
+        notifyUsers(supabaseAdmin, [deposit.user_id], {
+          title: 'تم شحن محفظتك بنجاح',
+          body: `تمت إضافة ${Number(deposit.amount_lyd).toFixed(2)} د.ل إلى رصيد محفظتك${balText}.`,
+          category: 'wallet',
+          actionHref: '/?tab=account&section=wallet',
+          tag: `miza-deposit-ok-${deposit.id}`,
+          insertInApp: false, // atomic_credit_deposit already inserts customer's in-app row
+          sendPush: true,
+        }),
+        notifyStaff(supabaseAdmin, {
+          title: `إيداع مؤكد بقيمة ${Number(deposit.amount_lyd).toFixed(2)} د.ل`,
+          body: 'تم اعتماد شحن محفظة عميل عبر المطابقة وإضافة الرصيد بنجاح.',
+          category: 'wallet',
+          actionHref: '/admin?tab=payments',
+          tag: `miza-staff-deposit-${deposit.id}`,
+          insertInApp: true,
+          sendPush: true,
+        }),
+      ]);
+    }
 
     return NextResponse.json({
       ok: true,

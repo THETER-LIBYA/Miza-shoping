@@ -3,6 +3,7 @@ import { verifyRegistrationResponse } from '@simplewebauthn/server';
 import type { RegistrationResponseJSON } from '@simplewebauthn/server';
 import { checkRateLimit, logSecurityEvent, requireAuthenticatedUser } from '@/lib/security/guards';
 import { consumeChallenge, getRelyingPartyConfig } from '@/lib/security/webauthn';
+import { notifyUsers } from '@/lib/notifications-hub';
 
 export async function POST(req: NextRequest) {
   const auth = await requireAuthenticatedUser(req);
@@ -121,12 +122,15 @@ export async function POST(req: NextRequest) {
     metadata: { device_name: cleanName, device_type: credentialDeviceType },
   });
 
-  await auth.supabase.from('notifications').insert({
-    user_id: auth.userId,
-    title_ar: 'تم تفعيل بصمة جديدة',
-    body_ar: `تم ربط الجهاز "${cleanName}" بحسابك بنجاح لحماية الدخول والمحفظة.`,
+  await notifyUsers(auth.supabase, [auth.userId], {
+    title: 'تم تفعيل بصمة جديدة',
+    body: `تم ربط الجهاز "${cleanName}" بحسابك بنجاح لحماية الدخول والمحفظة.`,
     category: 'security',
-    action_href: '/?tab=account&section=security',
+    actionHref: '/?tab=account&section=security',
+    tag: `miza-passkey-${inserted.id}`,
+    insertInApp: true,
+    sendPush: true,
+    forcePush: true,
   });
 
   return NextResponse.json({ verified: true, device: inserted });

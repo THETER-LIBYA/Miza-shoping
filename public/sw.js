@@ -1,4 +1,4 @@
-const STATIC_CACHE = 'miza-static-v4';
+const STATIC_CACHE = 'miza-static-v5';
 const SHELL_ASSETS = [
   '/offline',
   '/manifest.webmanifest',
@@ -112,8 +112,10 @@ self.addEventListener('push', (event) => {
     body: 'لديك إشعار جديد في حسابك.',
     category: 'general',
     action_href: '/?tab=account&section=notifications',
-    tag: 'zarnix-general',
-    vibrate: [120, 60, 120],
+    tag: `miza-general-${Date.now()}`,
+    requireInteraction: false,
+    vibrate: [140, 70, 140],
+    timestamp: Date.now(),
   };
 
   if (event.data) {
@@ -125,21 +127,41 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: '/pwa-192x192.png',
-      badge: '/pwa-192x192.png',
-      dir: 'rtl',
-      lang: 'ar',
-      tag: payload.tag || `zarnix-${payload.category || 'general'}`,
-      renotify: true,
-      vibrate: Array.isArray(payload.vibrate) ? payload.vibrate : [120, 60, 120],
-      data: {
-        href: payload.action_href || '/?tab=account&section=notifications',
-      },
-    })
-  );
+  const targetHref =
+    typeof payload.action_href === 'string' && payload.action_href.trim()
+      ? payload.action_href.trim()
+      : '/?tab=account&section=notifications';
+
+  const showPromise = self.registration.showNotification(payload.title, {
+    body: payload.body,
+    icon: '/pwa-192x192.png',
+    badge: '/pwa-192x192.png',
+    dir: 'rtl',
+    lang: 'ar',
+    tag: payload.tag || `miza-${payload.category || 'general'}-${Date.now()}`,
+    renotify: true,
+    requireInteraction: Boolean(payload.requireInteraction),
+    timestamp: typeof payload.timestamp === 'number' ? payload.timestamp : Date.now(),
+    vibrate: Array.isArray(payload.vibrate) ? payload.vibrate : [140, 70, 140],
+    data: {
+      href: targetHref,
+      category: payload.category || 'general',
+    },
+  });
+
+  const notifyClientsPromise = self.clients
+    .matchAll({ type: 'window', includeUncontrolled: true })
+    .then((clients) => {
+      clients.forEach((client) => {
+        client.postMessage({
+          type: 'PUSH_RECEIVED',
+          category: payload.category || 'general',
+          href: targetHref,
+        });
+      });
+    });
+
+  event.waitUntil(Promise.allSettled([showPromise, notifyClientsPromise]));
 });
 
 self.addEventListener('notificationclick', (event) => {
@@ -148,7 +170,7 @@ self.addEventListener('notificationclick', (event) => {
   let targetUrl = `${self.location.origin}/?tab=account&section=notifications`;
   try {
     const resolved = new URL(rawHref, self.location.origin);
-    if (resolved.origin === self.location.origin && !resolved.pathname.startsWith('/admin')) {
+    if (resolved.origin === self.location.origin) {
       targetUrl = resolved.toString();
     }
   } catch {
@@ -156,13 +178,35 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-      for (const client of clients) {
-        if ('focus' in client && client.url.startsWith(self.location.origin)) {
-          client.navigate(targetUrl).catch(() => undefined);
-          return client.focus();
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clients) => {
+      const targetIsAdmin = new URL(targetUrl).pathname.startsWith('/admin');
+      const matchingClient =
+        clients.find((c) => {
+          try {
+            const cUrl = new URL(c.url);
+            if (cUrl.origin !== self.location.origin) return false;
+            return targetIsAdmin
+              ? cUrl.pathname.startsWith('/admin')
+              : !cUrl.pathname.startsWith('/admin');
+          } catch {
+            return false;
+          }
+        }) || clients.find((c) => c.url.startsWith(self.location.origin));
+
+      if (matchingClient && 'focus' in matchingClient) {
+        try {
+          matchingClient.postMessage({ type: 'NOTIFICATION_CLICKED', href: targetUrl });
+        } catch {
+          // ignore postMessage failure
         }
+        try {
+          await matchingClient.navigate(targetUrl);
+        } catch {
+          // ignore navigation error
+        }
+        return matchingClient.focus();
       }
+
       if (self.clients.openWindow) {
         return self.clients.openWindow(targetUrl);
       }
@@ -173,7 +217,7 @@ self.addEventListener('notificationclick', (event) => {
 
 self.addEventListener('pushsubscriptionchange', (event) => {
   event.waitUntil(
-    self.clients.matchAll({ type: 'window' }).then((clients) => {
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       clients.forEach((client) => {
         client.postMessage({ type: 'PUSH_SUBSCRIPTION_CHANGED' });
       });

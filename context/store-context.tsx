@@ -406,10 +406,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       lastSyncRef.current = now;
       void refreshSettings();
       void loadCatalog();
+      if (user?.id) {
+        void loadUserRecords(user.id);
+      }
+    };
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'PUSH_RECEIVED' && user?.id) {
+        void loadUserRecords(user.id);
+      }
     };
     document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [refreshSettings, loadCatalog]);
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+    };
+  }, [refreshSettings, loadCatalog, loadUserRecords, user?.id]);
 
   // Realtime notifications & wallet updates when signed in
   useEffect(() => {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireStaff, writeAuditLog } from '@/lib/admin-auth';
+import { notifyUsers } from '@/lib/notifications-hub';
 
 export async function GET(req: NextRequest) {
   const auth = await requireStaff(req, ['super_admin', 'admin', 'support']);
@@ -92,6 +93,27 @@ export async function PATCH(req: NextRequest) {
       target_id: parsed.data.ticket_id,
       after_state: { status: parsed.data.status },
     });
+    if (parsed.data.status === 'resolved' || parsed.data.status === 'closed') {
+      const { data: ticket } = await auth.supabase
+        .from('support_tickets')
+        .select('user_id, ticket_number')
+        .eq('id', parsed.data.ticket_id)
+        .maybeSingle();
+      if (ticket?.user_id) {
+        await notifyUsers(auth.supabase, [ticket.user_id], {
+          title:
+            parsed.data.status === 'resolved'
+              ? `تم حل تذكرتك #${ticket.ticket_number}`
+              : `تم إغلاق تذكرتك #${ticket.ticket_number}`,
+          body: 'يمكنك مراجعة التفاصيل والردود من قسم الدعم الفني في حسابك.',
+          category: 'support',
+          actionHref: '/?tab=account&section=support',
+          tag: `miza-ticket-${parsed.data.ticket_id}-${parsed.data.status}`,
+          insertInApp: true,
+          sendPush: true,
+        });
+      }
+    }
     return NextResponse.json({ ok: true });
   }
 
@@ -130,12 +152,15 @@ export async function PATCH(req: NextRequest) {
     .eq('id', parsed.data.ticket_id)
     .single();
   if (ticket) {
-    await auth.supabase.from('notifications').insert({
-      user_id: ticket.user_id,
-      title_ar: 'رد جديد من الدعم الفني',
-      body_ar: `تم الرد على تذكرتك رقم ${ticket.ticket_number}.`,
+    const snippet = parsed.data.message_body.trim().slice(0, 120);
+    await notifyUsers(auth.supabase, [ticket.user_id], {
+      title: `رد جديد على تذكرتك #${ticket.ticket_number}`,
+      body: snippet.length >= 120 ? `${snippet}...` : snippet,
       category: 'support',
-      action_href: '/?tab=account&section=support',
+      actionHref: '/?tab=account&section=support',
+      tag: `miza-ticket-reply-${parsed.data.ticket_id}-${Date.now()}`,
+      insertInApp: true,
+      sendPush: true,
     });
   }
 

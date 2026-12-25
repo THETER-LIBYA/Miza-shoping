@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireStaff } from '@/lib/admin-auth';
 import { logSecurityEvent } from '@/lib/security/guards';
+import { notifyUsers } from '@/lib/notifications-hub';
 
 export async function GET(req: NextRequest) {
   const auth = await requireStaff(req, ['super_admin', 'admin']);
@@ -81,16 +82,37 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
 
-  await logSecurityEvent(auth.supabase, req, {
-    user_id: auth.userId,
-    event_type: 'admin_wallet_adjusted',
-    severity: 'warning',
-    metadata: {
-      target_user_id: parsed.data.target_user_id,
-      direction: parsed.data.direction,
-      amount: parsed.data.amount,
-    },
-  });
+  const adjustResult = (data ?? {}) as { new_balance?: number; reference?: string };
+  const isCredit = parsed.data.direction === 'credit';
+  const amountText = Number(parsed.data.amount).toFixed(2);
+  const newBalanceText =
+    adjustResult.new_balance !== undefined
+      ? ` الرصيد الحالي: ${Number(adjustResult.new_balance).toFixed(2)} د.ل.`
+      : '';
+
+  await Promise.allSettled([
+    logSecurityEvent(auth.supabase, req, {
+      user_id: auth.userId,
+      event_type: 'admin_wallet_adjusted',
+      severity: 'warning',
+      metadata: {
+        target_user_id: parsed.data.target_user_id,
+        direction: parsed.data.direction,
+        amount: parsed.data.amount,
+      },
+    }),
+    notifyUsers(auth.supabase, [parsed.data.target_user_id], {
+      title: isCredit
+        ? `تمت إضافة ${amountText} د.ل إلى محفظتك`
+        : `تم خصم ${amountText} د.ل من محفظتك`,
+      body: `السبب: ${parsed.data.reason}.${newBalanceText}`,
+      category: 'wallet',
+      actionHref: '/?tab=account&section=wallet',
+      tag: `miza-wallet-adj-${adjustResult.reference || Date.now()}`,
+      insertInApp: true,
+      sendPush: true,
+    }),
+  ]);
 
   return NextResponse.json({ ok: true, result: data });
 }

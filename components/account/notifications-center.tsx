@@ -7,6 +7,7 @@ import {
   BellRing,
   CheckCheck,
   Loader2,
+  MessageSquare,
   Package,
   Send,
   ShieldAlert,
@@ -29,6 +30,7 @@ const CATEGORIES = [
   { id: 'all', label: 'الكل', icon: Bell },
   { id: 'order', label: 'الطلبات', icon: Package },
   { id: 'wallet', label: 'المحفظة', icon: Wallet },
+  { id: 'support', label: 'الدعم', icon: MessageSquare },
   { id: 'security', label: 'الأمان', icon: ShieldAlert },
   { id: 'promo', label: 'العروض', icon: Sparkles },
 ] as const;
@@ -52,10 +54,12 @@ function getCategoryStyle(category: string) {
       return { bg: 'bg-blue-50 text-blue-700', label: 'طلب', Icon: Package };
     case 'wallet':
       return { bg: 'bg-emerald-50 text-emerald-700', label: 'محفظة', Icon: Wallet };
+    case 'support':
+      return { bg: 'bg-amber-50 text-amber-700', label: 'دعم فني', Icon: MessageSquare };
     case 'security':
       return { bg: 'bg-rose-50 text-rose-700', label: 'أمان', Icon: ShieldAlert };
     case 'promo':
-      return { bg: 'bg-amber-50 text-amber-700', label: 'عرض', Icon: Sparkles };
+      return { bg: 'bg-fuchsia-50 text-fuchsia-700', label: 'عرض', Icon: Sparkles };
     default:
       return { bg: 'bg-violet-50 text-violet-700', label: 'عام', Icon: Bell };
   }
@@ -125,8 +129,26 @@ export function NotificationsCenter() {
     const t = window.setTimeout(() => {
       void loadPreferences();
     }, 0);
-    return () => window.clearTimeout(t);
-  }, [loadPreferences]);
+    const onSwMessage = (event: MessageEvent) => {
+      const msgType = event.data?.type;
+      if (msgType === 'PUSH_SUBSCRIPTION_CHANGED' && status.vapidPublicKey && user) {
+        void subscribeBrowserToPush(status.vapidPublicKey, accessToken).then(() =>
+          void loadPreferences()
+        );
+      } else if (msgType === 'PUSH_RECEIVED' && user) {
+        void refreshUserData();
+      }
+    };
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+    return () => {
+      window.clearTimeout(t);
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+    };
+  }, [loadPreferences, status.vapidPublicKey, accessToken, user, refreshUserData]);
 
   const handleTogglePref = async (key: keyof NotificationPreferences) => {
     const nextVal = !prefs[key];
@@ -252,14 +274,29 @@ export function NotificationsCenter() {
         credentials: 'include',
         headers: authHeaders(),
       });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        pushConfigured?: boolean;
+        push?: { sent?: number; failed?: number; totalDevices?: number };
+      };
       if (!res.ok) {
         showToast(data.error || 'تعذر التحقق من جاهزية التنبيهات.', 'error');
         return;
       }
       if (prefs.sound_enabled) playNotificationChime();
       await refreshUserData();
-      showToast('تم التحقق من جاهزية التنبيهات على حسابك وجهازك', 'success');
+      const sent = data.push?.sent ?? 0;
+      const total = data.push?.totalDevices ?? 0;
+      if (sent > 0) {
+        showToast(`تم التأكيد بنجاح: وصل الإشعار إلى حسابك وإلى ${sent} جهاز عبر الخلفية`, 'success');
+      } else if (!data.pushConfigured) {
+        showToast('تم حفظ الإشعار في حسابك، لكن خدمة إشعارات الخلفية غير مفعّلة على الخادم بعد.', 'info');
+      } else if (total === 0) {
+        showToast('وصل الإشعار داخل التطبيق. اضغط "تفعيل الآن" بالأعلى لاستلامه حتى عند إغلاق التطبيق.', 'info');
+      } else {
+        showToast('وصل الإشعار داخل التطبيق، لكن فشل الإرسال الخارجي للجهاز. أعد تفعيل الإشعارات.', 'error');
+      }
     } finally {
       setTesting(false);
     }

@@ -112,7 +112,15 @@ export function ZarnixAdminPanel() {
     refreshSettings,
   } = useStore();
 
-  const [activeNav, setActiveNav] = useState<AdminTab>('dashboard');
+  const [activeNav, setActiveNav] = useState<AdminTab>(() => {
+    if (typeof window !== 'undefined') {
+      const requested = new URLSearchParams(window.location.search).get('tab') as AdminTab | null;
+      if (requested && NAV_ITEMS.some((n) => n.id === requested)) {
+        return requested;
+      }
+    }
+    return 'dashboard';
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
@@ -122,6 +130,28 @@ export function ZarnixAdminPanel() {
   const [gateChecking, setGateChecking] = useState(true);
   const [gateUnlocked, setGateUnlocked] = useState(false);
   const [passcodeConfigured, setPasscodeConfigured] = useState(true);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; href?: string } | null;
+      if (data?.type === 'NOTIFICATION_CLICKED' && data.href) {
+        try {
+          const parsedUrl = new URL(data.href, window.location.origin);
+          if (parsedUrl.pathname.startsWith('/admin')) {
+            const tab = parsedUrl.searchParams.get('tab') as AdminTab | null;
+            if (tab && NAV_ITEMS.some((n) => n.id === tab)) {
+              setActiveNav(tab);
+            }
+          }
+        } catch {
+          // ignore invalid URLs
+        }
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -194,7 +224,15 @@ export function ZarnixAdminPanel() {
   useEffect(() => {
     if (!gateUnlocked) return;
     const t = window.setTimeout(() => void loadOverview(days), 0);
-    return () => window.clearTimeout(t);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadOverview(days);
+      }
+    }, 30000);
+    return () => {
+      window.clearTimeout(t);
+      window.clearInterval(interval);
+    };
   }, [gateUnlocked, loadOverview, days]);
 
   useEffect(() => {
@@ -455,6 +493,10 @@ export function ZarnixAdminPanel() {
               accessToken={accessToken}
               isStaffReady={isStaffReady}
               onNavigate={navigateTo}
+              onNewAlert={(msg) => {
+                showToast(msg, 'info');
+                void loadOverview(days);
+              }}
             />
 
             <button

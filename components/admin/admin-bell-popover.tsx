@@ -2,7 +2,9 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Bell,
+  BellRing,
   CheckCheck,
   CreditCard,
   MessageSquare,
@@ -26,6 +28,15 @@ interface StaffNotificationItem {
   created_at: string;
 }
 
+interface LiveActionAlert {
+  id: string;
+  kind: 'order' | 'ticket' | 'deposit';
+  title_ar: string;
+  body_ar: string;
+  tab: AdminTab;
+  created_at: string;
+}
+
 const MUTE_KEY = 'miza_admin_bell_mute';
 
 function targetTabForNotification(item: StaffNotificationItem): AdminTab {
@@ -40,8 +51,12 @@ function targetTabForNotification(item: StaffNotificationItem): AdminTab {
 
 function CategoryIcon({ category }: { category: string }) {
   if (category === 'order') return <ShoppingBag className="h-3.5 w-3.5 text-sky-600" />;
-  if (category === 'wallet') return <Wallet className="h-3.5 w-3.5 text-emerald-600" />;
-  if (category === 'support') return <MessageSquare className="h-3.5 w-3.5 text-amber-600" />;
+  if (category === 'wallet' || category === 'deposit') {
+    return <Wallet className="h-3.5 w-3.5 text-emerald-600" />;
+  }
+  if (category === 'support' || category === 'ticket') {
+    return <MessageSquare className="h-3.5 w-3.5 text-amber-600" />;
+  }
   if (category === 'security') return <ShieldAlert className="h-3.5 w-3.5 text-rose-600" />;
   if (category === 'promo') return <CreditCard className="h-3.5 w-3.5 text-[#702BE8]" />;
   return <Bell className="h-3.5 w-3.5 text-[#702BE8]" />;
@@ -51,23 +66,34 @@ export function AdminBellPopover({
   accessToken,
   isStaffReady,
   onNavigate,
+  onNewAlert,
 }: {
   accessToken: string | null;
   isStaffReady: boolean;
   onNavigate: (tab: AdminTab) => void;
+  onNewAlert?: (message: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<StaffNotificationItem[]>([]);
+  const [liveAlerts, setLiveAlerts] = useState<LiveActionAlert[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [totalAttention, setTotalAttention] = useState(0);
+  const [staffPushDevices, setStaffPushDevices] = useState<number | null>(null);
   const [muted, setMuted] = useState(false);
   const [markingAll, setMarkingAll] = useState(false);
+  const [pushPerm, setPushPerm] = useState<'default' | 'granted' | 'denied' | 'unsupported'>('granted');
 
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const prevUnreadRef = useRef<number | null>(null);
+  const prevAttentionRef = useRef<number | null>(null);
+  const prevLiveIdsRef = useRef<Set<string> | null>(null);
   const mutedRef = useRef(false);
+  const baseTitleRef = useRef<string | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      if (typeof document !== 'undefined' && !baseTitleRef.current) {
+        baseTitleRef.current = document.title.replace(/^\(\d+\)\s*/, '');
+      }
       try {
         const saved = window.localStorage.getItem(MUTE_KEY) === '1';
         mutedRef.current = saved;
@@ -75,9 +101,20 @@ export function AdminBellPopover({
       } catch {
         // ignore storage errors
       }
+      if ('Notification' in window) {
+        setPushPerm(Notification.permission);
+      } else {
+        setPushPerm('unsupported');
+      }
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || !baseTitleRef.current) return;
+    document.title =
+      totalAttention > 0 ? `(${totalAttention}) ${baseTitleRef.current}` : baseTitleRef.current;
+  }, [totalAttention]);
 
   const toggleMute = () => {
     const next = !muted;
@@ -100,27 +137,53 @@ export function AdminBellPopover({
       if (!res.ok) return;
       const data = (await res.json().catch(() => ({}))) as {
         items?: StaffNotificationItem[];
+        liveAlerts?: LiveActionAlert[];
         unreadCount?: number;
+        totalAttention?: number;
+        staffPushDevices?: number;
       };
+      const nextItems = data.items ?? [];
+      const nextLive = data.liveAlerts ?? [];
       const nextUnread = Number(data.unreadCount ?? 0);
+      const nextAttention = Number(data.totalAttention ?? nextUnread + nextLive.length);
+
+      const newLiveItem =
+        prevLiveIdsRef.current !== null
+          ? nextLive.find((a) => !prevLiveIdsRef.current!.has(a.id))
+          : undefined;
+
       if (
-        prevUnreadRef.current !== null &&
-        nextUnread > prevUnreadRef.current &&
-        !mutedRef.current
+        prevAttentionRef.current !== null &&
+        (nextAttention > prevAttentionRef.current || Boolean(newLiveItem))
       ) {
-        playNotificationChime();
+        if (!mutedRef.current) {
+          playNotificationChime();
+        }
+        if (newLiveItem) {
+          onNewAlert?.(`تنبيه عاجل: ${newLiveItem.title_ar}`);
+        } else if (nextItems[0] && !nextItems[0].is_read) {
+          onNewAlert?.(`إشعار جديد: ${nextItems[0].title_ar}`);
+        }
       }
-      prevUnreadRef.current = nextUnread;
-      setItems(data.items ?? []);
+
+      prevAttentionRef.current = nextAttention;
+      prevLiveIdsRef.current = new Set(nextLive.map((a) => a.id));
+      setItems(nextItems);
+      setLiveAlerts(nextLive);
       setUnreadCount(nextUnread);
+      setTotalAttention(nextAttention);
+      if (typeof data.staffPushDevices === 'number') {
+        setStaffPushDevices(data.staffPushDevices);
+      }
     } catch {
       // silent polling failure
     }
-  }, [accessToken, isStaffReady]);
+  }, [accessToken, isStaffReady, onNewAlert]);
 
   useEffect(() => {
     if (!isStaffReady) {
-      prevUnreadRef.current = null;
+      prevAttentionRef.current = null;
+      prevLiveIdsRef.current = null;
       return;
     }
     const initTimer = window.setTimeout(() => void fetchMine(), 0);
@@ -128,10 +191,34 @@ export function AdminBellPopover({
       if (document.visibilityState === 'visible') {
         void fetchMine();
       }
-    }, 30000);
+    }, 15000);
+    const onFocus = () => {
+      void fetchMine();
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        setPushPerm(Notification.permission);
+      }
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void fetchMine();
+    };
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'PUSH_RECEIVED') {
+        void fetchMine();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVis);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
     return () => {
       window.clearTimeout(initTimer);
       window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVis);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
     };
   }, [isStaffReady, fetchMine]);
 
@@ -157,8 +244,9 @@ export function AdminBellPopover({
     if (!item.is_read) {
       setItems((prev) => prev.map((x) => (x.id === item.id ? { ...x, is_read: true } : x)));
       setUnreadCount((c) => Math.max(0, c - 1));
-      if (prevUnreadRef.current !== null) {
-        prevUnreadRef.current = Math.max(0, prevUnreadRef.current - 1);
+      setTotalAttention((t) => Math.max(0, t - 1));
+      if (prevAttentionRef.current !== null) {
+        prevAttentionRef.current = Math.max(0, prevAttentionRef.current - 1);
       }
       void fetch('/api/admin/notifications', {
         method: 'PATCH',
@@ -184,12 +272,17 @@ export function AdminBellPopover({
       if (res.ok) {
         setItems((prev) => prev.map((x) => ({ ...x, is_read: true })));
         setUnreadCount(0);
-        prevUnreadRef.current = 0;
+        setTotalAttention(liveAlerts.length);
+        prevAttentionRef.current = liveAlerts.length;
       }
     } finally {
       setMarkingAll(false);
     }
   };
+
+  const needsPushSetup =
+    (pushPerm !== 'granted' && pushPerm !== 'unsupported') ||
+    (pushPerm === 'granted' && staffPushDevices === 0);
 
   return (
     <div ref={containerRef} className="relative">
@@ -201,28 +294,35 @@ export function AdminBellPopover({
           setOpen(next);
           if (next) void fetchMine();
         }}
-        className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-[#702BE8]"
+        className={`relative flex h-9 w-9 items-center justify-center rounded-xl border bg-white transition hover:bg-slate-50 hover:text-[#702BE8] ${
+          liveAlerts.length > 0
+            ? 'border-rose-200 text-rose-600'
+            : 'border-slate-200 text-slate-600'
+        }`}
       >
         <Bell className="h-4 w-4" />
-        {unreadCount > 0 && (
+        {totalAttention > 0 && (
           <span className="absolute -top-1 -left-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white shadow-sm tabular-nums">
-            {unreadCount > 99 ? '99+' : unreadCount}
+            {totalAttention > 99 ? '99+' : totalAttention}
           </span>
         )}
       </button>
 
       {open && (
-        <div className="absolute left-0 top-11 z-50 w-80 max-w-[90vw] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <div
+          dir="rtl"
+          className="fixed inset-x-3 top-[4.25rem] z-50 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:absolute sm:inset-x-auto sm:left-0 sm:top-11 sm:w-96"
+        >
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-3.5 py-2.5">
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-black text-[#17183F]">تنبيهات الإدارة</span>
-              {unreadCount > 0 && (
-                <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-black text-rose-600 tabular-nums">
-                  {unreadCount} جديد
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="truncate text-xs font-black text-[#17183F]">تنبيهات الإدارة</span>
+              {totalAttention > 0 && (
+                <span className="shrink-0 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-black text-rose-600 tabular-nums">
+                  {totalAttention} بانتظارك
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
                 onClick={toggleMute}
@@ -236,7 +336,7 @@ export function AdminBellPopover({
                   type="button"
                   disabled={markingAll}
                   onClick={() => void handleMarkAll()}
-                  title="تحديد الكل كمقروء"
+                  title="تحديد الرسائل كمقروءة"
                   className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#F3EDFF] px-2 text-[10px] font-bold text-[#5B21B6] hover:bg-[#EAE0FF] disabled:opacity-50"
                 >
                   <CheckCheck className="h-3 w-3" />
@@ -246,46 +346,100 @@ export function AdminBellPopover({
             </div>
           </div>
 
-          <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-            {items.length === 0 ? (
-              <div className="px-4 py-8 text-center text-xs text-slate-400 font-semibold">
-                لا توجد تنبيهات إدارية حالياً.
+          <div className="max-h-[65vh] sm:max-h-96 overflow-y-auto">
+            {/* Live Operational Alerts (Always pinned until resolved) */}
+            {liveAlerts.length > 0 && (
+              <div className="border-b border-amber-100 bg-amber-50/40">
+                <div className="flex items-center gap-1.5 px-3.5 pt-2.5 pb-1 text-[10px] font-black text-amber-800">
+                  <AlertCircle className="h-3.5 w-3.5" />
+                  <span>عمليات بانتظار إجراء منك الآن ({liveAlerts.length})</span>
+                </div>
+                <div className="divide-y divide-amber-100/80">
+                  {liveAlerts.map((alert) => (
+                    <button
+                      key={alert.id}
+                      type="button"
+                      onClick={() => {
+                        setOpen(false);
+                        onNavigate(alert.tab);
+                      }}
+                      className="flex w-full items-start gap-2.5 px-3.5 py-2.5 text-right transition hover:bg-amber-50"
+                    >
+                      <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white border border-amber-200">
+                        <CategoryIcon category={alert.kind} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[11px] font-black text-[#17183F] line-clamp-1">
+                          {alert.title_ar}
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-slate-600 line-clamp-2 leading-relaxed">
+                          {alert.body_ar}
+                        </p>
+                        <p className="mt-1 text-[9px] font-bold text-amber-700">
+                          {formatArabicDate(alert.created_at)} · اضغط للفتح فوراً
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
               </div>
-            ) : (
-              items.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => void markOneAndJump(item)}
-                  className={`flex w-full items-start gap-2.5 px-3.5 py-3 text-right transition hover:bg-slate-50 ${
-                    item.is_read ? 'opacity-75' : 'bg-[#FAF7FF]'
-                  }`}
-                >
-                  <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white border border-slate-200">
-                    <CategoryIcon category={item.category} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-[11px] font-black text-[#17183F] line-clamp-1">
-                        {item.title_ar}
-                      </p>
-                      {!item.is_read && (
-                        <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#702BE8]" />
-                      )}
-                    </div>
-                    <p className="mt-0.5 text-[10px] text-slate-600 line-clamp-2 leading-relaxed">
-                      {item.body_ar}
-                    </p>
-                    <p className="mt-1 text-[9px] font-semibold text-slate-400">
-                      {formatArabicDate(item.created_at)}
-                    </p>
-                  </div>
-                </button>
-              ))
             )}
+
+            {/* Stored Notification Log */}
+            <div className="divide-y divide-slate-100">
+              {items.length === 0 && liveAlerts.length === 0 ? (
+                <div className="px-4 py-8 text-center text-xs text-slate-400 font-semibold">
+                  لا توجد تنبيهات أو طلبات معلقة حالياً.
+                </div>
+              ) : (
+                items.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => void markOneAndJump(item)}
+                    className={`flex w-full items-start gap-2.5 px-3.5 py-3 text-right transition hover:bg-slate-50 ${
+                      item.is_read ? 'opacity-70' : 'bg-[#FAF7FF]'
+                    }`}
+                  >
+                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white border border-slate-200">
+                      <CategoryIcon category={item.category} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-[11px] font-black text-[#17183F] line-clamp-1">
+                          {item.title_ar}
+                        </p>
+                        {!item.is_read && (
+                          <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#702BE8]" />
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-[10px] text-slate-600 line-clamp-2 leading-relaxed">
+                        {item.body_ar}
+                      </p>
+                      <p className="mt-1 text-[9px] font-semibold text-slate-400">
+                        {formatArabicDate(item.created_at)}
+                      </p>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
           </div>
 
-          <div className="border-t border-slate-100 bg-slate-50 px-3 py-2">
+          <div className="border-t border-slate-100 bg-slate-50 px-3 py-2 space-y-1.5">
+            {needsPushSetup && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onNavigate('notifications');
+                }}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#702BE8] py-2 text-[10.5px] font-extrabold text-white hover:bg-[#5B21B6]"
+              >
+                <BellRing className="h-3.5 w-3.5" />
+                <span>تفعيل إشعارات الخلفية على هذا الجهاز</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

@@ -8,7 +8,7 @@ import {
   loadProductDeliveryConfigMap,
 } from '@/lib/delivery-onboarding';
 import { isSafeRelativeOrHttpUrl } from '@/lib/security/guards';
-import { dispatchPushToUsers } from '@/lib/web-push';
+import { notifyUsers } from '@/lib/notifications-hub';
 import type { DeliveryType } from '@/types/zarnix';
 
 const safeOptionalUrl = z
@@ -193,40 +193,47 @@ export async function PATCH(req: NextRequest) {
     after_state: { ...parsed.data, refunded_amount: refundedAmount },
   });
 
-  if (
-    status === 'ready_for_delivery' ||
-    status === 'delivered' ||
-    item_update?.delivery_status === 'delivered' ||
-    status === 'cancelled' ||
-    status === 'refunded'
-  ) {
-    const title =
-      status === 'delivered' || item_update?.delivery_status === 'delivered'
-        ? 'تم تسليم طلبك'
-        : status === 'ready_for_delivery'
-        ? 'أصبح طلبك جاهزاً للتسليم'
-        : status === 'refunded'
-        ? refundedAmount > 0
-          ? `تم استرداد ${refundedAmount} د.ل لمحفظتك`
-          : 'تم استرداد الطلب'
-        : 'تم إلغاء الطلب';
-    const bodyText = `تم تحديث حالة الطلب رقم ${orderRow.order_number}. يمكنك مراجعة التفاصيل في قسم مشترياتي.`;
-    await Promise.all([
-      auth.supabase.from('notifications').insert({
-        user_id: orderRow.user_id,
-        title_ar: title,
-        body_ar: bodyText,
-        category: 'order',
-        action_href: '/?tab=account&section=orders',
-      }),
-      dispatchPushToUsers(auth.supabase, [orderRow.user_id], {
-        title,
-        body: bodyText,
-        category: 'order',
-        action_href: '/?tab=account&section=orders',
-        tag: `miza-order-${orderRow.id}`,
-      }),
-    ]);
+  const effectiveStatus = item_update?.delivery_status || (status !== orderRow.status ? status : undefined);
+  if (effectiveStatus) {
+    const titleMap: Record<string, string> = {
+      processing: `جاري معالجة طلبك #${orderRow.order_number}`,
+      preparing: `بدأ تجهيز طلبك #${orderRow.order_number}`,
+      ready_for_delivery: `أصبح طلبك #${orderRow.order_number} جاهزاً للتسليم`,
+      delivered: `تم تسليم طلبك #${orderRow.order_number}`,
+      cancelled: `تم إلغاء الطلب #${orderRow.order_number}`,
+      refunded:
+        refundedAmount > 0
+          ? `تم استرداد ${refundedAmount.toFixed(2)} د.ل لمحفظتك`
+          : `تم استرداد الطلب #${orderRow.order_number}`,
+    };
+    const bodyMap: Record<string, string> = {
+      processing: `تم تحديث حالة الطلب رقم ${orderRow.order_number} إلى قيد المعالجة.`,
+      preparing: `يعمل فريقنا الآن على تجهيز طلبك رقم ${orderRow.order_number}.`,
+      ready_for_delivery: `طلبك رقم ${orderRow.order_number} جاهز الآن للاستلام والتفعيل من قسم مشترياتي.`,
+      delivered: `اكتمل تسليم طلبك رقم ${orderRow.order_number}. يمكنك الاطلاع على الروابط والبيانات في مشترياتي.`,
+      cancelled: `تم إلغاء الطلب رقم ${orderRow.order_number}. تواصل مع الدعم الفني لأي استفسار.`,
+      refunded:
+        refundedAmount > 0
+          ? `تمت إعادة مبلغ ${refundedAmount.toFixed(2)} د.ل للطلب رقم ${orderRow.order_number} إلى محفظتك.`
+          : `تم تحديث حالة الطلب رقم ${orderRow.order_number} إلى مسترد.`,
+    };
+    const title = titleMap[effectiveStatus] ?? `تحديث جديد للطلب #${orderRow.order_number}`;
+    const bodyText =
+      bodyMap[effectiveStatus] ??
+      `تم تحديث حالة الطلب رقم ${orderRow.order_number}. يمكنك مراجعة التفاصيل في قسم مشترياتي.`;
+
+    await notifyUsers(auth.supabase, [orderRow.user_id], {
+      title,
+      body: bodyText,
+      category: effectiveStatus === 'refunded' && refundedAmount > 0 ? 'wallet' : 'order',
+      actionHref:
+        effectiveStatus === 'refunded' && refundedAmount > 0
+          ? '/?tab=account&section=wallet'
+          : '/?tab=account&section=orders',
+      tag: `miza-order-${orderRow.id}-${effectiveStatus}-${Date.now()}`,
+      insertInApp: true,
+      sendPush: true,
+    });
   }
 
   return NextResponse.json({ ok: true, refunded_amount: refundedAmount });
