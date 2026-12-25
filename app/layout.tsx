@@ -4,6 +4,7 @@ import './globals.css';
 import { StoreProvider } from '@/context/store-context';
 import { ServiceWorkerRegistrar } from '@/components/pwa/sw-registrar';
 import { OfflineIndicator } from '@/components/pwa/offline-indicator';
+import { LiveChatWidget } from '@/components/support/live-chat-widget';
 
 import { StoreAnalyticsTracker } from '@/components/analytics/store-analytics-tracker';
 import { buildOrganizationJsonLd, getSiteUrl, safeJsonLd, toAbsoluteUrl } from '@/lib/seo';
@@ -128,6 +129,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <StoreAnalyticsTracker />
           {children}
           <OfflineIndicator />
+          <LiveChatWidget />
         </StoreProvider>
       </body>
     </html>

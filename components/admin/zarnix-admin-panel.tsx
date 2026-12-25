@@ -18,6 +18,7 @@ import {
   Lock,
   LogOut,
   Menu,
+  MessageCircle,
   Package,
   RefreshCw,
   Search,
@@ -64,13 +65,19 @@ import { AdminSeoView } from './admin-seo-view';
 import { AdminBellPopover } from './admin-bell-popover';
 import { AdminUsdtView } from './admin-usdt-view';
 import { AdminZarkonView } from './admin-zarkon-view';
+import { AdminLiveChatView } from './admin-live-chat-view';
 
 interface NavItem {
   id: AdminTab;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   group: string;
-  badgeKey?: 'pendingOrdersCount' | 'pendingDeposits' | 'pendingUsdtCount' | 'openTicketsCount';
+  badgeKey?:
+    | 'pendingOrdersCount'
+    | 'pendingDeposits'
+    | 'pendingUsdtCount'
+    | 'openTicketsCount'
+    | 'unreadLiveChatsCount';
 }
 
 const NAV_GROUPS: { key: string; title: string }[] = [
@@ -94,6 +101,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'payments', label: 'مدفوعات MyPay', icon: CreditCard, group: 'ops', badgeKey: 'pendingDeposits' },
   { id: 'usdt', label: 'شحن USDT (كبير)', icon: Coins, group: 'ops', badgeKey: 'pendingUsdtCount' },
   { id: 'coupons', label: 'الكوبونات والعروض', icon: Tag, group: 'engage' },
+  { id: 'live-chat', label: 'الدعم المباشر', icon: MessageCircle, group: 'engage', badgeKey: 'unreadLiveChatsCount' },
   { id: 'reviews', label: 'التقييمات والدعم', icon: Star, group: 'engage', badgeKey: 'openTicketsCount' },
   { id: 'notifications', label: 'مركز الإشعارات', icon: Bell, group: 'engage' },
   { id: 'seo', label: 'تحكم السيو (SEO)', icon: Globe, group: 'engage' },
@@ -301,7 +309,16 @@ export function ZarnixAdminPanel() {
   );
 
   const SUPPORT_TABS: AdminTab[] = useMemo(
-    () => ['dashboard', 'products', 'categories', 'orders', 'users', 'reviews', 'notifications'],
+    () => [
+      'dashboard',
+      'products',
+      'categories',
+      'orders',
+      'users',
+      'live-chat',
+      'reviews',
+      'notifications',
+    ],
     []
   );
 
@@ -717,6 +734,15 @@ export function ZarnixAdminPanel() {
               accessToken={accessToken}
               isStaffReady={isStaffReady}
               onNotify={handleNotify}
+            />
+          )}
+
+          {effectiveNav === 'live-chat' && (
+            <AdminLiveChatView
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              onNotify={handleNotify}
+              onChanged={() => void loadOverview(days, true)}
             />
           )}
 

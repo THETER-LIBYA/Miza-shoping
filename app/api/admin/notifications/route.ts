@@ -23,6 +23,7 @@ export async function GET(req: NextRequest) {
       openTicketsRes,
       pendingDepositsRes,
       pendingUsdtRes,
+      liveChatRes,
       staffPushRes,
       adminDevices,
     ] = await Promise.all([
@@ -64,6 +65,11 @@ export async function GET(req: NextRequest) {
         .select('value, updated_at')
         .like('key', 'usdt_req_%')
         .limit(100),
+      auth.supabase
+        .from('app_settings')
+        .select('value, updated_at')
+        .like('key', 'live_chat_%')
+        .limit(100),
       auth.userId
         ? auth.supabase
             .from('push_subscriptions')
@@ -83,7 +89,7 @@ export async function GET(req: NextRequest) {
       kind: 'order' | 'ticket' | 'deposit';
       title_ar: string;
       body_ar: string;
-      tab: 'orders' | 'reviews' | 'payments' | 'usdt';
+      tab: 'orders' | 'reviews' | 'payments' | 'usdt' | 'live-chat';
       created_at: string;
     }> = [];
 
@@ -163,6 +169,27 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    let unreadLiveChatsCount = 0;
+    for (const row of liveChatRes.data ?? []) {
+      const v = row.value as {
+        id?: string;
+        visitor_name?: string;
+        last_message_preview?: string;
+        last_message_at?: string;
+        unread_for_admin?: number;
+      } | null;
+      if (!v || !v.id || Number(v.unread_for_admin ?? 0) <= 0) continue;
+      unreadLiveChatsCount += 1;
+      liveAlerts.push({
+        id: `live-chat-${v.id}`,
+        kind: 'ticket',
+        title_ar: `رسالة دعم مباشر — ${v.visitor_name?.trim() || 'زائر'}`,
+        body_ar: v.last_message_preview?.trim() || 'رسالة جديدة بانتظار الرد.',
+        tab: 'live-chat',
+        created_at: v.last_message_at ?? (row.updated_at as string) ?? new Date().toISOString(),
+      });
+    }
+
     liveAlerts.sort((a, b) => b.created_at.localeCompare(a.created_at));
 
     const unreadCount = unreadRes.count ?? 0;
@@ -170,7 +197,12 @@ export async function GET(req: NextRequest) {
     const openTicketsCount = openTicketsRes.count ?? 0;
     const pendingDepositsCount = pendingDepositsRes.count ?? 0;
     const totalAttention =
-      unreadCount + pendingOrdersCount + openTicketsCount + pendingDepositsCount + pendingUsdtCount;
+      unreadCount +
+      pendingOrdersCount +
+      openTicketsCount +
+      pendingDepositsCount +
+      pendingUsdtCount +
+      unreadLiveChatsCount;
 
     return NextResponse.json(
       {
@@ -181,6 +213,7 @@ export async function GET(req: NextRequest) {
           pendingOrders: pendingOrdersCount,
           openTickets: openTicketsCount,
           pendingDeposits: pendingDepositsCount,
+          unreadLiveChats: unreadLiveChatsCount,
         },
         totalAttention,
         staffPushDevices:

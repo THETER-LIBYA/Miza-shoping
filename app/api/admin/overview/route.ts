@@ -29,6 +29,7 @@ export async function GET(req: NextRequest) {
     recentUsersRes,
     categoriesRes,
     usdtRowsRes,
+    liveChatRowsRes,
   ] = await Promise.all([
     supabase.from('orders').select('id, total_lyd, status, created_at'),
     supabase.from('order_items').select('order_id, product_id, title_snapshot, delivery_type, quantity, unit_price_lyd'),
@@ -57,6 +58,7 @@ export async function GET(req: NextRequest) {
       .limit(6),
     supabase.from('categories').select('id', { count: 'exact', head: true }).eq('is_active', true),
     supabase.from('app_settings').select('value').like('key', 'usdt_req_%').limit(500),
+    supabase.from('app_settings').select('value').like('key', 'live_chat_%').limit(300),
   ]);
 
   const orders = ordersRes.data ?? [];
@@ -177,6 +179,10 @@ export async function GET(req: NextRequest) {
         return v?.status === 'pending' || v?.status === 'processing';
       }).length,
       openTicketsCount,
+      unreadLiveChatsCount: (liveChatRowsRes.data ?? []).filter((r) => {
+        const v = r.value as { unread_for_admin?: number } | null;
+        return Number(v?.unread_for_admin ?? 0) > 0;
+      }).length,
       hiddenReviewsCount,
       activeCouponsCount,
       activeBannersCount,

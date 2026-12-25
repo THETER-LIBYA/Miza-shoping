@@ -14,6 +14,7 @@ export type AdminTab =
   | 'banners'
   | 'zarkon'
   | 'reviews'
+  | 'live-chat'
   | 'notifications'
   | 'seo'
   | 'security'
@@ -56,6 +57,7 @@ export interface AdminOverviewData {
     pendingDeposits: number;
     pendingUsdtCount?: number;
     openTicketsCount: number;
+    unreadLiveChatsCount?: number;
     hiddenReviewsCount: number;
     activeCouponsCount: number;
     activeBannersCount: number;
@@ -215,4 +217,5 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   usdt_topup_approved: 'اعتماد شحن USDT للمحفظة',
   usdt_topup_rejected: 'رفض طلب شحن USDT',
   zarkon_page_updated: 'تحديث صفحة شركة زاركون',
+  live_chat_reply: 'رد على محادثة دعم مباشر',
 };
