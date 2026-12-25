@@ -52,6 +52,8 @@ interface AdminOrderItem {
   admin_access_notes?: string | null;
   delivery_duration_ar?: string | null;
   require_buyer_submission?: boolean;
+  fulfillment_choice?: 'download_only' | 'full_setup' | null;
+  setup_fee_lyd?: number | null;
   onboarding_submission?: OrderItemOnboardingSubmission | null;
 }
 
@@ -311,6 +313,20 @@ export function AdminOrdersView({
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <p className="font-extrabold text-[#17183F]">{item.title_snapshot}</p>
+                          {item.fulfillment_choice === 'full_setup' ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#EFEAFE] px-2 py-0.5 text-[10px] font-extrabold text-[#4F20C7]">
+                              <span>
+                                تركيب كامل
+                                {(item.setup_fee_lyd ?? 0) > 0
+                                  ? ` (+${formatLYD(item.setup_fee_lyd ?? 0)})`
+                                  : ''}
+                              </span>
+                            </span>
+                          ) : item.fulfillment_choice === 'download_only' ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-extrabold text-slate-700">
+                              <span>تحميل ملفات فقط</span>
+                            </span>
+                          ) : null}
                           {item.onboarding_submission ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
                               <CheckCircle2 className="h-3 w-3" />

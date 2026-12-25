@@ -6,6 +6,8 @@ import {
   Activity,
   ArrowRight,
   Bell,
+  Building2,
+  Coins,
   CreditCard,
   FolderKanban,
   Globe,
@@ -60,13 +62,15 @@ import { AdminSecurityView } from './admin-security-view';
 import { AdminAnalyticsView } from './admin-analytics-view';
 import { AdminSeoView } from './admin-seo-view';
 import { AdminBellPopover } from './admin-bell-popover';
+import { AdminUsdtView } from './admin-usdt-view';
+import { AdminZarkonView } from './admin-zarkon-view';
 
 interface NavItem {
   id: AdminTab;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   group: string;
-  badgeKey?: 'pendingOrdersCount' | 'pendingDeposits' | 'openTicketsCount';
+  badgeKey?: 'pendingOrdersCount' | 'pendingDeposits' | 'pendingUsdtCount' | 'openTicketsCount';
 }
 
 const NAV_GROUPS: { key: string; title: string }[] = [
@@ -83,10 +87,12 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'products', label: 'المنتجات', icon: Package, group: 'catalog' },
   { id: 'categories', label: 'التصنيفات', icon: Layers, group: 'catalog' },
   { id: 'banners', label: 'البنرات والمحتوى', icon: FolderKanban, group: 'catalog' },
+  { id: 'zarkon', label: 'صفحة شركة زاركون', icon: Building2, group: 'catalog' },
   { id: 'orders', label: 'الطلبات والتسليمات', icon: ShoppingBag, group: 'ops', badgeKey: 'pendingOrdersCount' },
   { id: 'users', label: 'العملاء (360°)', icon: Users, group: 'ops' },
   { id: 'wallets', label: 'المحافظ والقيود', icon: Wallet, group: 'ops' },
   { id: 'payments', label: 'مدفوعات MyPay', icon: CreditCard, group: 'ops', badgeKey: 'pendingDeposits' },
+  { id: 'usdt', label: 'شحن USDT (كبير)', icon: Coins, group: 'ops', badgeKey: 'pendingUsdtCount' },
   { id: 'coupons', label: 'الكوبونات والعروض', icon: Tag, group: 'engage' },
   { id: 'reviews', label: 'التقييمات والدعم', icon: Star, group: 'engage', badgeKey: 'openTicketsCount' },
   { id: 'notifications', label: 'مركز الإشعارات', icon: Bell, group: 'engage' },
@@ -179,8 +185,9 @@ export function ZarnixAdminPanel() {
   useEffect(() => {
     if (!gateUnlocked || typeof window === 'undefined') return;
     try {
-      // Only auto-enable if the admin hasn't explicitly opted out before
-      if (window.localStorage.getItem('miza_ignore_analytics') === null) {
+      const pref = window.localStorage.getItem('miza_ignore_analytics');
+      // Auto-enable and keep cookie synced unless the admin explicitly opted out ('0')
+      if (pref !== '0') {
         window.localStorage.setItem('miza_ignore_analytics', '1');
         document.cookie = 'miza_ignore_analytics=1; path=/; max-age=31536000; SameSite=Lax';
       }
@@ -189,12 +196,14 @@ export function ZarnixAdminPanel() {
     }
   }, [gateUnlocked]);
 
-  const loadOverview = useCallback(async (rangeDays: number) => {
+  const loadOverview = useCallback(async (rangeDays: number, silent = false) => {
     if (!status.supabaseConfigured || !gateUnlocked) {
       setOverview(null);
       return;
     }
-    setLoadingOverview(true);
+    if (!silent) {
+      setLoadingOverview(true);
+    }
     try {
       const res = await fetch(`/api/admin/overview?days=${rangeDays}`, {
         credentials: 'include',
@@ -206,27 +215,46 @@ export function ZarnixAdminPanel() {
         setOverview(null);
         return;
       }
-      if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
         setOverview({
           configured: status.supabaseConfigured,
           error: data.error || 'تعذر التحقق من الصلاحيات الإدارية.',
         });
         return;
       }
+      if (!res.ok) {
+        // Keep previously verified overview on transient 5xx responses
+        setOverview((prev) =>
+          prev && !prev.error
+            ? prev
+            : {
+                configured: status.supabaseConfigured,
+                error: data.error || 'تعذر التحقق من الصلاحيات الإدارية.',
+              }
+        );
+        return;
+      }
       setOverview(data);
     } catch {
-      setOverview({ configured: false, error: 'تعذر جلب بيانات لوحة الإدارة.' });
+      // Keep previously verified overview intact on transient network blips (mobile 4G/VPN)
+      setOverview((prev) =>
+        prev && !prev.error
+          ? prev
+          : { configured: status.supabaseConfigured, error: 'تعذر جلب بيانات لوحة الإدارة مؤقتاً.' }
+      );
     } finally {
-      setLoadingOverview(false);
+      if (!silent) {
+        setLoadingOverview(false);
+      }
     }
   }, [status.supabaseConfigured, gateUnlocked, accessToken]);
 
   useEffect(() => {
     if (!gateUnlocked) return;
-    const t = window.setTimeout(() => void loadOverview(days), 0);
+    const t = window.setTimeout(() => void loadOverview(days, false), 0);
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
-        void loadOverview(days);
+        void loadOverview(days, true);
       }
     }, 30000);
     return () => {
@@ -269,7 +297,7 @@ export function ZarnixAdminPanel() {
   }, [showToast]);
 
   const isStaffReady = Boolean(
-    status.supabaseConfigured && gateUnlocked && !loadingOverview && overview && !overview.error
+    status.supabaseConfigured && gateUnlocked && overview && !overview.error
   );
 
   const SUPPORT_TABS: AdminTab[] = useMemo(
@@ -294,9 +322,18 @@ export function ZarnixAdminPanel() {
   const stats = overview?.stats;
 
   const handleCatalogChanged = useCallback(() => {
-    void loadOverview(days);
+    void loadOverview(days, true);
     void refreshCatalog();
-  }, [days, loadOverview, refreshCatalog]);
+    void refreshSettings();
+  }, [days, loadOverview, refreshCatalog, refreshSettings]);
+
+  const handleNewAlert = useCallback(
+    (msg: string) => {
+      showToast(msg, 'info');
+      void loadOverview(days, true);
+    },
+    [showToast, loadOverview, days]
+  );
 
   const filteredCmdItems = useMemo(() => {
     const q = cmdQuery.trim().toLowerCase();
@@ -345,7 +382,7 @@ export function ZarnixAdminPanel() {
                 {groupItems.map((item) => {
                   const Icon = item.icon;
                   const active = effectiveNav === item.id;
-                  const badge = item.badgeKey && stats ? stats[item.badgeKey] : 0;
+                  const badge = item.badgeKey && stats ? (stats[item.badgeKey] ?? 0) : 0;
                   return (
                     <button
                       key={item.id}
@@ -493,10 +530,7 @@ export function ZarnixAdminPanel() {
               accessToken={accessToken}
               isStaffReady={isStaffReady}
               onNavigate={navigateTo}
-              onNewAlert={(msg) => {
-                showToast(msg, 'info');
-                void loadOverview(days);
-              }}
+              onNewAlert={handleNewAlert}
             />
 
             <button
@@ -562,6 +596,13 @@ export function ZarnixAdminPanel() {
             </div>
           )}
 
+          {status.supabaseConfigured && !overview ? (
+            <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-slate-500">
+              <Loader2 className="h-7 w-7 animate-spin text-[#702BE8]" />
+              <p className="text-xs font-bold">جارٍ تحميل بيانات لوحة الإدارة...</p>
+            </div>
+          ) : (
+          <>
           {effectiveNav === 'dashboard' && (
             <AdminDashboardView
               overview={overview}
@@ -619,6 +660,14 @@ export function ZarnixAdminPanel() {
             />
           )}
 
+          {effectiveNav === 'zarkon' && (
+            <AdminZarkonView
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              onNotify={handleNotify}
+            />
+          )}
+
           {effectiveNav === 'orders' && (
             <AdminOrdersView
               accessToken={accessToken}
@@ -648,6 +697,15 @@ export function ZarnixAdminPanel() {
               accessToken={accessToken}
               isStaffReady={isStaffReady}
               onNotify={handleNotify}
+            />
+          )}
+
+          {effectiveNav === 'usdt' && (
+            <AdminUsdtView
+              accessToken={accessToken}
+              isStaffReady={isStaffReady}
+              onNotify={handleNotify}
+              onChanged={() => void loadOverview(days, true)}
             />
           )}
 
@@ -713,6 +771,8 @@ export function ZarnixAdminPanel() {
               onSettingsChanged={() => void refreshSettings()}
               onNavigate={navigateTo}
             />
+          )}
+          </>
           )}
         </main>
       </div>

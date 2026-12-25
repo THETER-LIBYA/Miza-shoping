@@ -5,6 +5,8 @@ export type DeliveryType =
   | 'installed_hosted'
   | 'existing_live_project';
 
+export type FulfillmentChoice = 'download_only' | 'full_setup';
+
 export type OrderStatus =
   | 'processing'
   | 'preparing'
@@ -88,6 +90,12 @@ export interface Product {
   delivery_duration_ar?: string | null;
   post_purchase_instructions_ar?: string | null;
   require_buyer_submission?: boolean;
+  allow_setup_choice?: boolean;
+  setup_price_lyd?: number;
+  setup_title_ar?: string | null;
+  setup_duration_ar?: string | null;
+  download_title_ar?: string | null;
+  download_duration_ar?: string | null;
   rating_avg: number;
   reviews_count: number;
   sales_count: number;
@@ -128,6 +136,8 @@ export interface Review {
 export interface CartEntry {
   product: Product;
   quantity: number;
+  fulfillmentChoice?: FulfillmentChoice;
+  setupPriceLyd?: number;
 }
 
 export interface WalletAccount {
@@ -176,6 +186,8 @@ export interface OrderItem {
   delivery_duration_ar?: string | null;
   post_purchase_instructions_ar?: string | null;
   require_buyer_submission?: boolean;
+  fulfillment_choice?: FulfillmentChoice | null;
+  setup_fee_lyd?: number | null;
   onboarding_submission?: OrderItemOnboardingSubmission | null;
 }
 
@@ -268,6 +280,7 @@ export type AccountSection =
   | 'overview'
   | 'wallet'
   | 'orders'
+  | 'downloads'
   | 'notifications'
   | 'security'
   | 'support'

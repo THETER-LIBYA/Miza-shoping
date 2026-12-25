@@ -16,6 +16,7 @@ const BANNER_TABS = new Set<AppTab>(['home', 'categories', 'cart', 'favorites', 
 const BANNER_SECTIONS = new Set<AccountSection>([
   'overview',
   'orders',
+  'downloads',
   'wallet',
   'notifications',
   'security',

@@ -65,6 +65,12 @@ const productSchema = z.object({
   delivery_duration_ar: z.string().max(120).nullable().optional(),
   post_purchase_instructions_ar: z.string().max(2500).nullable().optional(),
   require_buyer_submission: z.boolean().optional(),
+  allow_setup_choice: z.boolean().optional(),
+  setup_price_lyd: z.number().nonnegative().max(100000).optional(),
+  setup_title_ar: z.string().max(120).nullable().optional(),
+  setup_duration_ar: z.string().max(120).nullable().optional(),
+  download_title_ar: z.string().max(120).nullable().optional(),
+  download_duration_ar: z.string().max(120).nullable().optional(),
   media: z.array(mediaItemSchema).optional(),
   specs: z.array(specItemSchema).optional(),
   deliverables_all: z.array(deliverableItemSchema).optional(),
@@ -93,6 +99,12 @@ export async function GET(req: NextRequest) {
       post_purchase_instructions_ar: cfg?.post_purchase_instructions_ar ?? '',
       require_buyer_submission:
         cfg?.require_buyer_submission ?? isOnboardingRequiredByDefault(p.delivery_type),
+      allow_setup_choice: Boolean(cfg?.allow_setup_choice),
+      setup_price_lyd: Number(cfg?.setup_price_lyd ?? 0),
+      setup_title_ar: cfg?.setup_title_ar ?? '',
+      setup_duration_ar: cfg?.setup_duration_ar ?? '',
+      download_title_ar: cfg?.download_title_ar ?? '',
+      download_duration_ar: cfg?.download_duration_ar ?? '',
       product_media: sortByOrder(p.product_media),
       product_specs: sortByOrder(p.product_specs),
       product_deliverables: sortByOrder(p.product_deliverables),
@@ -117,6 +129,12 @@ export async function POST(req: NextRequest) {
     delivery_duration_ar,
     post_purchase_instructions_ar,
     require_buyer_submission,
+    allow_setup_choice,
+    setup_price_lyd,
+    setup_title_ar,
+    setup_duration_ar,
+    download_title_ar,
+    download_duration_ar,
     ...payload
   } = parsed.data;
   void _ignore;
@@ -136,6 +154,12 @@ export async function POST(req: NextRequest) {
       post_purchase_instructions_ar: post_purchase_instructions_ar ?? '',
       require_buyer_submission:
         require_buyer_submission ?? isOnboardingRequiredByDefault(data.delivery_type),
+      allow_setup_choice: Boolean(allow_setup_choice),
+      setup_price_lyd: setup_price_lyd ?? 0,
+      setup_title_ar: setup_title_ar ?? '',
+      setup_duration_ar: setup_duration_ar ?? '',
+      download_title_ar: download_title_ar ?? '',
+      download_duration_ar: download_duration_ar ?? '',
     },
     auth.userId
   );
@@ -203,6 +227,12 @@ export async function PATCH(req: NextRequest) {
     delivery_duration_ar,
     post_purchase_instructions_ar,
     require_buyer_submission,
+    allow_setup_choice,
+    setup_price_lyd,
+    setup_title_ar,
+    setup_duration_ar,
+    download_title_ar,
+    download_duration_ar,
     ...updates
   } = parsed.data;
   void _ignore;
@@ -217,7 +247,13 @@ export async function PATCH(req: NextRequest) {
   if (
     delivery_duration_ar !== undefined ||
     post_purchase_instructions_ar !== undefined ||
-    require_buyer_submission !== undefined
+    require_buyer_submission !== undefined ||
+    allow_setup_choice !== undefined ||
+    setup_price_lyd !== undefined ||
+    setup_title_ar !== undefined ||
+    setup_duration_ar !== undefined ||
+    download_title_ar !== undefined ||
+    download_duration_ar !== undefined
   ) {
     await saveProductDeliveryConfigEntry(
       auth.supabase,
@@ -230,6 +266,18 @@ export async function PATCH(req: NextRequest) {
           ? { post_purchase_instructions_ar: post_purchase_instructions_ar ?? '' }
           : {}),
         ...(require_buyer_submission !== undefined ? { require_buyer_submission } : {}),
+        ...(allow_setup_choice !== undefined ? { allow_setup_choice } : {}),
+        ...(setup_price_lyd !== undefined ? { setup_price_lyd } : {}),
+        ...(setup_title_ar !== undefined ? { setup_title_ar: setup_title_ar ?? '' } : {}),
+        ...(setup_duration_ar !== undefined
+          ? { setup_duration_ar: setup_duration_ar ?? '' }
+          : {}),
+        ...(download_title_ar !== undefined
+          ? { download_title_ar: download_title_ar ?? '' }
+          : {}),
+        ...(download_duration_ar !== undefined
+          ? { download_duration_ar: download_duration_ar ?? '' }
+          : {}),
       },
       auth.userId
     );

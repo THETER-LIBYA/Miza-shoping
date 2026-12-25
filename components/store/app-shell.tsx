@@ -23,6 +23,7 @@ const VALID_TABS = new Set<AppTab>(['home', 'categories', 'cart', 'favorites', '
 const VALID_SECTIONS = new Set<AccountSection>([
   'overview',
   'orders',
+  'downloads',
   'wallet',
   'notifications',
   'security',

@@ -22,6 +22,10 @@ import {
 } from 'lucide-react';
 import type { Category, DeliveryType, Product } from '@/types/zarnix';
 import {
+  DEFAULT_DOWNLOAD_DURATION_AR,
+  DEFAULT_DOWNLOAD_TITLE_AR,
+  DEFAULT_SETUP_DURATION_AR,
+  DEFAULT_SETUP_TITLE_AR,
   DELIVERY_DURATION_PRESETS,
   getDefaultPostPurchaseInstructions,
   isOnboardingRequiredByDefault,
@@ -75,6 +79,12 @@ const DEFAULT_FORM = {
   delivery_duration_ar: '',
   require_buyer_submission: false,
   post_purchase_instructions_ar: '',
+  allow_setup_choice: false,
+  setup_price_lyd: '0',
+  setup_title_ar: '',
+  setup_duration_ar: '',
+  download_title_ar: '',
+  download_duration_ar: '',
   is_unique_asset: false,
   is_sold: false,
   allow_multiple_qty: false,
@@ -228,6 +238,12 @@ export function AdminProductsView({
           ? p.require_buyer_submission
           : isOnboardingRequiredByDefault(p.delivery_type),
       post_purchase_instructions_ar: p.post_purchase_instructions_ar ?? '',
+      allow_setup_choice: Boolean(p.allow_setup_choice),
+      setup_price_lyd: String(p.setup_price_lyd ?? 0),
+      setup_title_ar: p.setup_title_ar ?? '',
+      setup_duration_ar: p.setup_duration_ar ?? '',
+      download_title_ar: p.download_title_ar ?? '',
+      download_duration_ar: p.download_duration_ar ?? '',
       is_unique_asset: Boolean(p.is_unique_asset),
       is_sold: Boolean(p.is_sold),
       allow_multiple_qty: Boolean(p.allow_multiple_qty),
@@ -407,6 +423,12 @@ export function AdminProductsView({
       delivery_duration_ar: form.delivery_duration_ar.trim(),
       require_buyer_submission: form.require_buyer_submission,
       post_purchase_instructions_ar: form.post_purchase_instructions_ar.trim(),
+      allow_setup_choice: form.allow_setup_choice,
+      setup_price_lyd: Math.max(0, Number(form.setup_price_lyd || 0)),
+      setup_title_ar: form.setup_title_ar.trim(),
+      setup_duration_ar: form.setup_duration_ar.trim(),
+      download_title_ar: form.download_title_ar.trim(),
+      download_duration_ar: form.download_duration_ar.trim(),
       is_unique_asset: form.delivery_type === 'existing_live_project' ? true : form.is_unique_asset,
       is_sold: form.is_sold,
       allow_multiple_qty: form.delivery_type === 'existing_live_project' ? false : form.allow_multiple_qty,
@@ -1248,6 +1270,95 @@ export function AdminProductsView({
                   </label>
                 ))}
               </div>
+              {/* Dual Fulfillment Choice Configuration (Download Only vs Full Setup) */}
+              <div className="rounded-xl border border-[#1DBB87]/35 bg-[#EBFBF5]/70 p-3.5 space-y-3">
+                <label className="flex items-start gap-2 font-black text-[#065F46] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.allow_setup_choice}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setForm((f) => ({
+                        ...f,
+                        allow_setup_choice: checked,
+                        post_purchase_instructions_ar:
+                          checked && !f.post_purchase_instructions_ar.trim()
+                            ? getDefaultPostPurchaseInstructions(f.delivery_type)
+                            : f.post_purchase_instructions_ar,
+                        setup_title_ar: checked && !f.setup_title_ar.trim() ? DEFAULT_SETUP_TITLE_AR : f.setup_title_ar,
+                        setup_duration_ar: checked && !f.setup_duration_ar.trim() ? DEFAULT_SETUP_DURATION_AR : f.setup_duration_ar,
+                        download_title_ar: checked && !f.download_title_ar.trim() ? DEFAULT_DOWNLOAD_TITLE_AR : f.download_title_ar,
+                        download_duration_ar: checked && !f.download_duration_ar.trim() ? DEFAULT_DOWNLOAD_DURATION_AR : f.download_duration_ar,
+                      }));
+                    }}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    إتاحة خيار «تحميل الملفات فقط» أو «التركيب الكامل» للعميل قبل الشراء
+                  </span>
+                </label>
+                <p className="text-[10.5px] font-semibold leading-relaxed text-[#0E7A58]">
+                  عند التفعيل يختار العميل قبل الدفع: إذا اختار التحميل فقط لن تظهر له التعليمات وسيجد المشروع مباشرةً في صفحة التحميلات بحسابه؛ وإذا اختار التركيب الكامل ستظهر له التعليمات بعد الشراء ليُرسل بيانات التجهيز.
+                </p>
+
+                {form.allow_setup_choice && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    <label className="block font-bold text-[#17183F]">
+                      عنوان خيار التحميل فقط
+                      <input
+                        type="text"
+                        value={form.download_title_ar}
+                        onChange={(e) => setForm((f) => ({ ...f, download_title_ar: e.target.value }))}
+                        placeholder={DEFAULT_DOWNLOAD_TITLE_AR}
+                        className="mt-1 w-full rounded-xl border border-[#1DBB87]/30 bg-white px-3 py-2 text-xs outline-none focus:border-[#0E7A58]"
+                      />
+                    </label>
+                    <label className="block font-bold text-[#17183F]">
+                      مدة تسليم التحميل فقط
+                      <input
+                        type="text"
+                        value={form.download_duration_ar}
+                        onChange={(e) => setForm((f) => ({ ...f, download_duration_ar: e.target.value }))}
+                        placeholder={DEFAULT_DOWNLOAD_DURATION_AR}
+                        className="mt-1 w-full rounded-xl border border-[#1DBB87]/30 bg-white px-3 py-2 text-xs outline-none focus:border-[#0E7A58]"
+                      />
+                    </label>
+                    <label className="block font-bold text-[#17183F]">
+                      عنوان خيار التركيب الكامل
+                      <input
+                        type="text"
+                        value={form.setup_title_ar}
+                        onChange={(e) => setForm((f) => ({ ...f, setup_title_ar: e.target.value }))}
+                        placeholder={DEFAULT_SETUP_TITLE_AR}
+                        className="mt-1 w-full rounded-xl border border-[#1DBB87]/30 bg-white px-3 py-2 text-xs outline-none focus:border-[#0E7A58]"
+                      />
+                    </label>
+                    <label className="block font-bold text-[#17183F]">
+                      مدة تنفيذ التركيب الكامل
+                      <input
+                        type="text"
+                        value={form.setup_duration_ar}
+                        onChange={(e) => setForm((f) => ({ ...f, setup_duration_ar: e.target.value }))}
+                        placeholder={DEFAULT_SETUP_DURATION_AR}
+                        className="mt-1 w-full rounded-xl border border-[#1DBB87]/30 bg-white px-3 py-2 text-xs outline-none focus:border-[#0E7A58]"
+                      />
+                    </label>
+                    <label className="block font-bold text-[#17183F] sm:col-span-2">
+                      رسوم التركيب الكامل الإضافية (د.ل) — اتركها 0 إذا كانت مشمولة مجاناً
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={form.setup_price_lyd}
+                        onChange={(e) => setForm((f) => ({ ...f, setup_price_lyd: e.target.value }))}
+                        placeholder="0"
+                        className="mt-1 w-full rounded-xl border border-[#1DBB87]/30 bg-white px-3 py-2 text-xs tabular-nums outline-none focus:border-[#0E7A58]"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+
               <div className="rounded-xl border border-[#702BE8]/20 bg-[#F7F3FF]/70 p-3.5 space-y-3">
                 <label className="block font-bold text-[#17183F]">
                   مدة التسليم المتوقعة (تظهر للعميل قبل الشراء)
@@ -1275,27 +1386,31 @@ export function AdminProductsView({
                     </button>
                   ))}
                 </div>
-                <label className="flex items-start gap-2 font-bold text-[#17183F] cursor-pointer pt-1">
-                  <input
-                    type="checkbox"
-                    checked={form.require_buyer_submission}
-                    onChange={(e) =>
-                      setForm((f) => ({
-                        ...f,
-                        require_buyer_submission: e.target.checked,
-                        post_purchase_instructions_ar:
-                          e.target.checked && !f.post_purchase_instructions_ar.trim()
-                            ? getDefaultPostPurchaseInstructions(f.delivery_type)
-                            : f.post_purchase_instructions_ar,
-                      }))
-                    }
-                    className="mt-0.5"
-                  />
-                  <span>طلب إرسال بيانات التجهيز من العميل بعد الدفع</span>
-                </label>
-                {form.require_buyer_submission && (
+                {!form.allow_setup_choice && (
+                  <label className="flex items-start gap-2 font-bold text-[#17183F] cursor-pointer pt-1">
+                    <input
+                      type="checkbox"
+                      checked={form.require_buyer_submission}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          require_buyer_submission: e.target.checked,
+                          post_purchase_instructions_ar:
+                            e.target.checked && !f.post_purchase_instructions_ar.trim()
+                              ? getDefaultPostPurchaseInstructions(f.delivery_type)
+                              : f.post_purchase_instructions_ar,
+                        }))
+                      }
+                      className="mt-0.5"
+                    />
+                    <span>طلب إرسال بيانات التجهيز من العميل بعد الدفع دائماً</span>
+                  </label>
+                )}
+                {(form.allow_setup_choice || form.require_buyer_submission) && (
                   <label className="block font-bold text-[#17183F]">
-                    تعليمات ما بعد الدفع للعميل (مثل إنشاء Gmail جديد والدومين)
+                    {form.allow_setup_choice
+                      ? 'تعليمات ما بعد الدفع (تظهر فقط لمن يختار التركيب الكامل)'
+                      : 'تعليمات ما بعد الدفع للعميل (مثل إنشاء Gmail جديد والدومين)'}
                     <textarea
                       rows={4}
                       value={form.post_purchase_instructions_ar}
@@ -1306,7 +1421,9 @@ export function AdminProductsView({
                       className="mt-1 w-full rounded-xl border border-[#702BE8]/20 bg-white px-3 py-2 leading-relaxed outline-none focus:border-[#702BE8]"
                     />
                     <span className="mt-1 block text-[10.5px] font-semibold text-[#656583]">
-                      تظهر هذه التعليمات بشكل خاص للعميل فقط بعد إتمام الدفع، ويصل رده مباشرة داخل قسم الطلبات في لوحة التحكم.
+                      {form.allow_setup_choice
+                        ? 'تظهر هذه التعليمات فقط إذا اختار العميل «تركيب وتشغيل كامل». إذا اختار التحميل فقط لن تظهر له وسينتقل المشروع مباشرةً لصفحة التحميلات.'
+                        : 'تظهر هذه التعليمات بشكل خاص للعميل فقط بعد إتمام الدفع، ويصل رده مباشرة داخل قسم الطلبات في لوحة التحكم.'}
                     </span>
                   </label>
                 )}

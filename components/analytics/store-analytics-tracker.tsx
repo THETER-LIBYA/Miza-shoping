@@ -39,7 +39,7 @@ function shouldSkipAnalytics(): boolean {
       return true;
     }
     if (window.localStorage.getItem(IGNORE_ANALYTICS_KEY) === '1') return true;
-    if (document.cookie.includes('miza_ignore_analytics=1')) return true;
+    if (/(?:^|;\s*)miza_ignore_analytics=1(?:;|$)/.test(document.cookie)) return true;
   } catch {
     // Ignore storage access errors
   }
@@ -48,13 +48,15 @@ function shouldSkipAnalytics(): boolean {
 
 function getOrCreateVisitorState(): { sid: string; isReturning: boolean } {
   const today = todayLibyaDate();
+  const generateSid = () =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '')
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+
   try {
     let sid = window.localStorage.getItem(VISITOR_ID_KEY);
     if (!sid || sid.length < 10) {
-      sid =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID().replace(/-/g, '')
-          : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+      sid = generateSid();
       window.localStorage.setItem(VISITOR_ID_KEY, sid);
     }
 
@@ -66,10 +68,17 @@ function getOrCreateVisitorState(): { sid: string; isReturning: boolean } {
 
     return { sid, isReturning: firstDay !== today };
   } catch {
-    return {
-      sid: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`,
-      isReturning: false,
-    };
+    // Fallback to sessionStorage in restricted in-app browsers so one visit isn't split into multiple uniques
+    try {
+      let sid = window.sessionStorage.getItem(VISITOR_ID_KEY);
+      if (!sid || sid.length < 10) {
+        sid = generateSid();
+        window.sessionStorage.setItem(VISITOR_ID_KEY, sid);
+      }
+      return { sid, isReturning: false };
+    } catch {
+      return { sid: generateSid(), isReturning: false };
+    }
   }
 }
 

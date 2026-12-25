@@ -9,8 +9,10 @@ export type AdminTab =
   | 'users'
   | 'wallets'
   | 'payments'
+  | 'usdt'
   | 'coupons'
   | 'banners'
+  | 'zarkon'
   | 'reviews'
   | 'notifications'
   | 'seo'
@@ -52,6 +54,7 @@ export interface AdminOverviewData {
     totalWalletBalance: number;
     successfulDeposits: number;
     pendingDeposits: number;
+    pendingUsdtCount?: number;
     openTicketsCount: number;
     hiddenReviewsCount: number;
     activeCouponsCount: number;
@@ -120,6 +123,12 @@ export interface AdminProductRow {
   delivery_duration_ar?: string | null;
   post_purchase_instructions_ar?: string | null;
   require_buyer_submission?: boolean;
+  allow_setup_choice?: boolean;
+  setup_price_lyd?: number;
+  setup_title_ar?: string | null;
+  setup_duration_ar?: string | null;
+  download_title_ar?: string | null;
+  download_duration_ar?: string | null;
   license_summary_ar?: string | null;
   transfer_checklist_ar?: string[];
   rating_avg?: number;
@@ -202,4 +211,8 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   notification_broadcast: 'بث إشعار جماعي',
   media_uploaded: 'رفع صورة',
   deliverable_uploaded: 'رفع حزمة تسليم',
+  usdt_settings_updated: 'تحديث إعدادات شحن USDT',
+  usdt_topup_approved: 'اعتماد شحن USDT للمحفظة',
+  usdt_topup_rejected: 'رفض طلب شحن USDT',
+  zarkon_page_updated: 'تحديث صفحة شركة زاركون',
 };

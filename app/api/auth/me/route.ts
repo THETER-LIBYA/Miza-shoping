@@ -4,6 +4,7 @@ import {
   getDefaultDeliveryDuration,
   getDefaultPostPurchaseInstructions,
   isOnboardingRequiredByDefault,
+  loadOrderChoiceMaps,
   loadOrderOnboardingMaps,
   loadProductDeliveryConfigMap,
 } from '@/lib/delivery-onboarding';
@@ -102,9 +103,10 @@ export async function GET(req: NextRequest) {
     [k: string]: unknown;
   }>;
   const orderIds = orderRows.map((o) => o.id);
-  const [deliveryConfigMap, onboardingByOrder] = await Promise.all([
+  const [deliveryConfigMap, onboardingByOrder, choicesByOrder] = await Promise.all([
     loadProductDeliveryConfigMap(supabase),
     loadOrderOnboardingMaps(supabase, orderIds),
+    loadOrderChoiceMaps(supabase, orderIds),
   ]);
 
   return NextResponse.json({
@@ -129,19 +131,34 @@ export async function GET(req: NextRequest) {
     ledger: ledgerRes.data ?? [],
     orders: orderRows.map((o) => {
       const subMap = onboardingByOrder[o.id] ?? {};
+      const choiceMap = choicesByOrder[o.id] ?? {};
       const items = (o.order_items ?? []).map((item) => {
         const cfg = deliveryConfigMap[item.product_id];
         const dt = item.delivery_type as DeliveryType;
-        const requireSub =
-          cfg?.require_buyer_submission ?? isOnboardingRequiredByDefault(dt);
+        const choiceRec = choiceMap[item.id];
+        const isDownloadOnly = choiceRec?.choice === 'download_only';
+        const isFullSetup = choiceRec?.choice === 'full_setup';
+        const requireSub = isDownloadOnly
+          ? false
+          : isFullSetup
+            ? true
+            : (cfg?.require_buyer_submission ?? isOnboardingRequiredByDefault(dt));
+
+        const duration = isDownloadOnly
+          ? choiceRec.download_duration_ar || cfg?.download_duration_ar || 'تسليم فوري بعد الدفع'
+          : isFullSetup
+            ? choiceRec.setup_duration_ar || cfg?.setup_duration_ar || cfg?.delivery_duration_ar || getDefaultDeliveryDuration(dt, false)
+            : cfg?.delivery_duration_ar || getDefaultDeliveryDuration(dt, false);
+
         return {
           ...item,
-          delivery_duration_ar:
-            cfg?.delivery_duration_ar || getDefaultDeliveryDuration(dt, false),
+          delivery_duration_ar: duration,
           require_buyer_submission: requireSub,
-          post_purchase_instructions_ar:
-            cfg?.post_purchase_instructions_ar ||
-            (requireSub ? getDefaultPostPurchaseInstructions(dt) : ''),
+          fulfillment_choice: choiceRec?.choice ?? (requireSub ? 'full_setup' : 'download_only'),
+          setup_fee_lyd: choiceRec?.setup_fee_lyd ?? 0,
+          post_purchase_instructions_ar: requireSub
+            ? (cfg?.post_purchase_instructions_ar || getDefaultPostPurchaseInstructions(dt))
+            : '',
           onboarding_submission: subMap[item.id] ?? null,
         };
       });

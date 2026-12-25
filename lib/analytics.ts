@@ -94,7 +94,7 @@ export function dailyAnalyticsKey(dateStr: string): string {
 
 export function isBotUserAgent(ua: string): boolean {
   if (!ua || ua.length < 20) return true;
-  return /bot|crawler|spider|slurp|headless|lighthouse|pingdom|uptime|curl|wget|python-requests|go-http-client|node-fetch|axios|undici|postman|puppeteer|playwright|selenium|phantomjs|prerender|vercel|screenshot|gtmetrix|pagespeed|facebookexternalhit|meta-externalagent|whatsapp|telegrambot|twitterbot|linkedinbot|slackbot|discordbot|snapchat|bytespider|semrush|ahrefs|mj12bot|yandex|baiduspider|duckduckbot|applebot|bingpreview|gptbot|claudebot|anthropic|petalbot|dotbot|screaming\s*frog|google-inspectiontool|storebot/i.test(
+  return /bot|crawler|spider|slurp|headless|chromeless|lighthouse|pingdom|uptime|curl|wget|python|java\/|okhttp|ruby|perl|php\/|libwww|go-http-client|node-fetch|axios|undici|postman|insomnia|puppeteer|playwright|selenium|phantomjs|prerender|vercel|screenshot|gtmetrix|pagespeed|facebookexternalhit|meta-externalagent|meta-externalfetcher|whatsapp|telegrambot|twitterbot|linkedinbot|slackbot|discordbot|snapchat|bytespider|tiktokspider|amazonbot|semrush|ahrefs|mj12bot|yandex|baiduspider|duckduckbot|applebot|bingpreview|googleother|adsbot|mediapartners-google|feedfetcher|gptbot|claudebot|anthropic|petalbot|dotbot|blexbot|coccocbot|sogou|yisouspider|dataforseo|zoominfobot|censys|shodan|zgrab|masscan|screaming\s*frog|google-inspectiontool|storebot/i.test(
     ua
   );
 }

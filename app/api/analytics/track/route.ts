@@ -88,7 +88,12 @@ export async function POST(req: NextRequest) {
     req.headers.get('x-purpose') ||
     ''
   ).toLowerCase();
-  if (purpose.includes('prefetch') || purpose.includes('preview')) {
+  if (
+    purpose.includes('prefetch') ||
+    purpose.includes('preview') ||
+    req.headers.get('next-router-prefetch') === '1' ||
+    req.headers.get('x-middleware-prefetch') === '1'
+  ) {
     return new NextResponse(null, { status: 204 });
   }
 

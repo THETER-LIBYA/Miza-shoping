@@ -4,6 +4,7 @@ import { requireStaff, writeAuditLog } from '@/lib/admin-auth';
 import {
   getDefaultDeliveryDuration,
   isOnboardingRequiredByDefault,
+  loadOrderChoiceMaps,
   loadOrderOnboardingMaps,
   loadProductDeliveryConfigMap,
 } from '@/lib/delivery-onboarding';
@@ -69,24 +70,37 @@ export async function GET(req: NextRequest) {
     [k: string]: unknown;
   }>;
   const orderIds = orderRows.map((o) => o.id);
-  const [deliveryConfigMap, onboardingByOrder] = await Promise.all([
+  const [deliveryConfigMap, onboardingByOrder, choicesByOrder] = await Promise.all([
     loadProductDeliveryConfigMap(auth.supabase),
     loadOrderOnboardingMaps(auth.supabase, orderIds),
+    loadOrderChoiceMaps(auth.supabase, orderIds),
   ]);
 
   const enriched = orderRows.map((o) => {
     const subMap = onboardingByOrder[o.id] ?? {};
+    const choiceMap = choicesByOrder[o.id] ?? {};
     return {
       ...o,
       order_items: (o.order_items ?? []).map((item) => {
         const cfg = deliveryConfigMap[item.product_id];
-        const requireSub =
-          cfg?.require_buyer_submission ?? isOnboardingRequiredByDefault(item.delivery_type);
+        const choiceRec = choiceMap[item.id];
+        const isDownloadOnly = choiceRec?.choice === 'download_only';
+        const isFullSetup = choiceRec?.choice === 'full_setup';
+        const requireSub = isDownloadOnly
+          ? false
+          : isFullSetup
+            ? true
+            : (cfg?.require_buyer_submission ?? isOnboardingRequiredByDefault(item.delivery_type));
         return {
           ...item,
-          delivery_duration_ar:
-            cfg?.delivery_duration_ar || getDefaultDeliveryDuration(item.delivery_type, false),
+          delivery_duration_ar: isDownloadOnly
+            ? choiceRec.download_duration_ar || cfg?.download_duration_ar || 'تسليم فوري بعد الدفع'
+            : isFullSetup
+              ? choiceRec.setup_duration_ar || cfg?.setup_duration_ar || cfg?.delivery_duration_ar || getDefaultDeliveryDuration(item.delivery_type, false)
+              : cfg?.delivery_duration_ar || getDefaultDeliveryDuration(item.delivery_type, false),
           require_buyer_submission: requireSub,
+          fulfillment_choice: choiceRec?.choice ?? (requireSub ? 'full_setup' : 'download_only'),
+          setup_fee_lyd: choiceRec?.setup_fee_lyd ?? 0,
           onboarding_submission: subMap[item.id] ?? null,
         };
       }),

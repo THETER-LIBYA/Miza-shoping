@@ -17,6 +17,7 @@ import {
   Package,
   User,
   Wallet,
+  Wrench,
 } from 'lucide-react';
 import { useStore } from '@/context/store-context';
 import { WalletPanel } from './wallet-panel';
@@ -50,6 +51,18 @@ export function AccountTab() {
   } = useStore();
 
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  const downloadableItems = orders.flatMap((order) => {
+    if (order.status === 'cancelled' || order.status === 'refunded') return [];
+    return (order.items ?? [])
+      .filter(
+        (item) =>
+          item.fulfillment_choice === 'download_only' ||
+          Boolean(item.storage_file_path) ||
+          Boolean(item.delivery_url)
+      )
+      .map((item) => ({ order, item }));
+  });
 
   const handleDownload = async (orderItemId: string) => {
     if (!user) {
@@ -136,8 +149,26 @@ export function AccountTab() {
                     <div className="space-y-2 border-t border-[#702BE8]/10 pt-2.5">
                       {(order.items ?? []).map((item) => (
                         <div key={item.id} className="rounded-2xl bg-[#F7F4FE] p-3 text-xs space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-extrabold text-[#17183F]">{item.title_snapshot}</span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-extrabold text-[#17183F] flex-1 min-w-[140px]">
+                              {item.title_snapshot}
+                            </span>
+                            {item.fulfillment_choice === 'full_setup' ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#EFEAFE] px-2 py-0.5 text-[10px] font-extrabold text-[#4F20C7]">
+                                <Wrench className="h-3 w-3" />
+                                <span>
+                                  تركيب كامل
+                                  {(item.setup_fee_lyd ?? 0) > 0
+                                    ? ` (+${formatLYD(item.setup_fee_lyd ?? 0)})`
+                                    : ''}
+                                </span>
+                              </span>
+                            ) : item.fulfillment_choice === 'download_only' ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#E5F8F1] px-2 py-0.5 text-[10px] font-extrabold text-[#065F46]">
+                                <Download className="h-3 w-3" />
+                                <span>تحميل ملفات فقط</span>
+                              </span>
+                            ) : null}
                             <span className="font-black text-[#5B24DC] tabular-nums">
                               {formatLYD(item.unit_price_lyd * item.quantity)}
                             </span>
@@ -165,6 +196,7 @@ export function AccountTab() {
                           )}
                           {order.status !== 'cancelled' &&
                             order.status !== 'refunded' &&
+                            item.fulfillment_choice !== 'download_only' &&
                             (item.require_buyer_submission || item.onboarding_submission) && (
                               <OrderOnboardingCard
                                 orderId={order.id}
@@ -206,6 +238,114 @@ export function AccountTab() {
                           </div>
                         </div>
                       ))}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {accountSection === 'downloads' && (
+          <div className="space-y-3">
+            <div>
+              <h2 className="text-lg font-black text-[#17183F]">التحميلات والملفات</h2>
+              <p className="text-xs text-[#656583] mt-0.5">
+                جميع المشاريع والملفات التي اشتريتها جاهزة للتنزيل المباشر هنا بدون خطوات إضافية.
+              </p>
+            </div>
+            {!user ? (
+              <div className="z-glass-card rounded-[24px] p-8 text-center">
+                <p className="text-sm font-bold text-[#17183F]">سجّل دخولك للوصول إلى تحميلاتك</p>
+                <button
+                  type="button"
+                  onClick={() => setAuthModalOpen(true)}
+                  className="mt-4 rounded-full z-btn-primary px-6 py-2.5 text-xs font-bold text-white"
+                >
+                  تسجيل الدخول
+                </button>
+              </div>
+            ) : downloadableItems.length === 0 ? (
+              <div className="z-glass-card rounded-[24px] p-8 text-center space-y-2">
+                <Download className="mx-auto h-10 w-10 text-[#9D8CE0]" />
+                <p className="text-sm font-bold text-[#17183F]">لا توجد ملفات قابلة للتحميل حالياً</p>
+                <p className="text-[11px] text-[#656583]">
+                  عند شراء أي مشروع بخيار «تحميل ملفات المشروع فقط» سيظهر هنا مباشرةً.
+                </p>
+              </div>
+            ) : (
+              downloadableItems.map(({ order, item }) => {
+                const st = getOrderStatusLabel(item.delivery_status);
+                const hasStorageFile = Boolean(item.storage_file_path?.trim());
+                const hasExternalLink = Boolean(item.delivery_url && isSafeHttpUrl(item.delivery_url));
+                const canDownloadStorage =
+                  hasStorageFile &&
+                  ['ready_for_delivery', 'delivered'].includes(item.delivery_status);
+
+                return (
+                  <div key={item.id} className="z-glass-card rounded-[24px] p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-black text-[#17183F] leading-snug">
+                          {item.title_snapshot}
+                        </h3>
+                        <p className="text-[10.5px] text-[#656583] mt-0.5 tabular-nums">
+                          طلب #{order.order_number} · {formatArabicDate(order.created_at)}
+                        </p>
+                      </div>
+                      <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${st.tone}`}>
+                        {canDownloadStorage || hasExternalLink ? 'جاهز للتحميل' : st.label_ar}
+                      </span>
+                    </div>
+
+                    {canDownloadStorage ? (
+                      <button
+                        type="button"
+                        disabled={downloadingId === item.id}
+                        onClick={() => handleDownload(item.id)}
+                        className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-[#5B24DC] to-[#702BE8] px-4 py-2.5 text-xs font-extrabold text-white shadow-md transition active:scale-[0.99] disabled:opacity-60"
+                      >
+                        <Download className="h-4 w-4" />
+                        <span>
+                          {downloadingId === item.id ? 'جارٍ تجهيز رابط التحميل...' : 'تنزيل ملفات المشروع'}
+                        </span>
+                      </button>
+                    ) : hasExternalLink ? (
+                      <a
+                        href={item.delivery_url!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-[#5B24DC] to-[#702BE8] px-4 py-2.5 text-xs font-extrabold text-white shadow-md transition active:scale-[0.99]"
+                      >
+                        <ExternalLink className="h-4 w-4" />
+                        <span>فتح رابط تحميل المشروع</span>
+                      </a>
+                    ) : (
+                      <div className="rounded-xl bg-[#F7F4FE] border border-[#702BE8]/15 px-3 py-2.5 text-[11px] font-bold text-[#4F20C7]">
+                        جارٍ تجهيز رابط تحميل الملف لهذا الطلب — إذا تأخر يمكنك مراسلتنا من قسم الدعم الفني.
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-2">
+                      {item.live_site_url && isSafeHttpUrl(item.live_site_url) && (
+                        <a
+                          href={item.live_site_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-xl bg-white border border-[#702BE8]/20 px-3 py-1.5 text-[11px] font-bold text-[#4F20C7]"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          <span>معاينة المشروع</span>
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setAccountSection('support')}
+                        className="inline-flex items-center gap-1 rounded-xl bg-white border border-[#702BE8]/15 px-3 py-1.5 text-[11px] font-bold text-[#656583]"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5 text-[#702BE8]" />
+                        <span>الدعم الفني</span>
+                      </button>
                     </div>
                   </div>
                 );
@@ -338,6 +478,15 @@ export function AccountTab() {
             sub: `${orders.length} طلبات`,
             icon: Package,
             action: () => setAccountSection('orders'),
+          },
+          {
+            label: 'التحميلات والملفات',
+            sub:
+              downloadableItems.length > 0
+                ? `${downloadableItems.length} مشروع جاهز للتنزيل`
+                : 'ملفات المشاريع المشتراة',
+            icon: Download,
+            action: () => setAccountSection('downloads'),
           },
           {
             label: 'المحفظة والسجل المالي',

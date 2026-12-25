@@ -28,6 +28,7 @@ export async function GET(req: NextRequest) {
     bannersRes,
     recentUsersRes,
     categoriesRes,
+    usdtRowsRes,
   ] = await Promise.all([
     supabase.from('orders').select('id, total_lyd, status, created_at'),
     supabase.from('order_items').select('order_id, product_id, title_snapshot, delivery_type, quantity, unit_price_lyd'),
@@ -55,6 +56,7 @@ export async function GET(req: NextRequest) {
       .order('created_at', { ascending: false })
       .limit(6),
     supabase.from('categories').select('id', { count: 'exact', head: true }).eq('is_active', true),
+    supabase.from('app_settings').select('value').like('key', 'usdt_req_%').limit(500),
   ]);
 
   const orders = ordersRes.data ?? [];
@@ -170,6 +172,10 @@ export async function GET(req: NextRequest) {
       totalWalletBalance,
       successfulDeposits,
       pendingDeposits,
+      pendingUsdtCount: (usdtRowsRes.data ?? []).filter((r) => {
+        const v = r.value as { status?: string } | null;
+        return v?.status === 'pending' || v?.status === 'processing';
+      }).length,
       openTicketsCount,
       hiddenReviewsCount,
       activeCouponsCount,

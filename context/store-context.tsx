@@ -15,6 +15,7 @@ import type {
   Banner,
   CartEntry,
   Category,
+  FulfillmentChoice,
   IntegrationStatus,
   NotificationItem,
   Order,
@@ -69,7 +70,11 @@ interface StoreContextValue {
   // Cart & Favorites
   cart: CartEntry[];
   favorites: string[];
-  addToCart: (product: Product) => void;
+  addToCart: (
+    product: Product,
+    fulfillmentChoice?: FulfillmentChoice,
+    setupPriceLyd?: number
+  ) => void;
   removeFromCart: (productId: string) => void;
   updateCartQty: (productId: string, qty: number) => void;
   clearCart: () => void;
@@ -535,14 +540,37 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addToCart = useCallback(
-    (product: Product) => {
+    (
+      product: Product,
+      fulfillmentChoice?: FulfillmentChoice,
+      setupPriceLyd?: number
+    ) => {
       if (product.is_unique_asset && product.is_sold) {
         showToast('هذا المشروع القائم تم بيعه بالفعل.', 'error');
         return;
       }
+      const cleanSetupFee =
+        fulfillmentChoice === 'full_setup' ? Math.max(0, Number(setupPriceLyd ?? 0)) : 0;
       setCart((prev) => {
         const exists = prev.find((i) => i.product.id === product.id);
         if (exists) {
+          if (
+            fulfillmentChoice !== undefined &&
+            (exists.fulfillmentChoice !== fulfillmentChoice ||
+              (exists.setupPriceLyd ?? 0) !== cleanSetupFee)
+          ) {
+            showToast(
+              fulfillmentChoice === 'full_setup'
+                ? 'تم تحديث الخيار إلى: تركيب وتشغيل كامل'
+                : 'تم تحديث الخيار إلى: تحميل ملفات المشروع فقط',
+              'success'
+            );
+            return prev.map((i) =>
+              i.product.id === product.id
+                ? { ...i, fulfillmentChoice, setupPriceLyd: cleanSetupFee }
+                : i
+            );
+          }
           if (!product.allow_multiple_qty || product.is_unique_asset) {
             showToast('المنتج مضاف بالفعل إلى السلة', 'info');
             return prev;
@@ -553,7 +581,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           );
         }
         showToast(`تمت إضافة "${product.title_ar}" إلى السلة`, 'success');
-        return [...prev, { product, quantity: 1 }];
+        return [
+          ...prev,
+          { product, quantity: 1, fulfillmentChoice, setupPriceLyd: cleanSetupFee },
+        ];
       });
     },
     [showToast]
@@ -597,7 +628,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [cart]
   );
   const cartSubtotal = useMemo(
-    () => cart.reduce((acc, item) => acc + item.product.price_lyd * item.quantity, 0),
+    () =>
+      cart.reduce((acc, item) => {
+        const extra =
+          item.fulfillmentChoice === 'full_setup'
+            ? Math.max(0, Number(item.setupPriceLyd ?? 0))
+            : 0;
+        return acc + (item.product.price_lyd + extra) * item.quantity;
+      }, 0),
     [cart]
   );
   const unreadNotifications = useMemo(

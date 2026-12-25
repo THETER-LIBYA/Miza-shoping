@@ -43,6 +43,7 @@ function targetTabForNotification(item: StaffNotificationItem): AdminTab {
   const cat = item.category;
   const href = item.action_href || '';
   if (cat === 'order' || href.includes('orders')) return 'orders';
+  if (href.includes('tab=usdt') || href.includes('usdt')) return 'usdt';
   if (cat === 'wallet' || href.includes('payments') || href.includes('wallet')) return 'payments';
   if (cat === 'support' || href.includes('reviews') || href.includes('ticket')) return 'reviews';
   if (cat === 'security') return 'security';

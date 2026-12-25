@@ -5,6 +5,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Clock,
+  Coins,
   CreditCard,
   Loader2,
   Plus,
@@ -13,6 +14,13 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { UsdtTopupModal } from '@/components/account/usdt-topup-modal';
+import {
+  DEFAULT_USDT_CONFIG,
+  USDT_NETWORK_META,
+  type UsdtTopupConfig,
+  type UsdtTopupRequestRecord,
+} from '@/lib/usdt-topup';
 import { useStore } from '@/context/store-context';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { formatArabicDate, formatLYD, isSafeHttpUrl } from '@/lib/format';
@@ -66,6 +74,9 @@ export function WalletPanel() {
   const [reconcilingId, setReconcilingId] = useState<string | null>(null);
   const [gatewayMsg, setGatewayMsg] = useState<string | null>(null);
   const [deposits, setDeposits] = useState<DepositRow[]>([]);
+  const [usdtOpen, setUsdtOpen] = useState(false);
+  const [usdtConfig, setUsdtConfig] = useState<UsdtTopupConfig>(DEFAULT_USDT_CONFIG);
+  const [usdtRequests, setUsdtRequests] = useState<UsdtTopupRequestRecord[]>([]);
   const handledRedirectRef = useRef<string | null>(null);
 
   const loadDeposits = useCallback(async () => {
@@ -80,10 +91,34 @@ export function WalletPanel() {
     if (data) setDeposits(data as DepositRow[]);
   }, [user, status.supabaseConfigured]);
 
+  const loadUsdtData = useCallback(async () => {
+    try {
+      const headers: Record<string, string> = { 'X-Requested-With': 'ZarnixStore' };
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+      const res = await fetch('/api/payments/usdt', {
+        credentials: 'include',
+        headers,
+        cache: 'no-store',
+      });
+      if (!res.ok) return;
+      const json = (await res.json().catch(() => ({}))) as {
+        config?: UsdtTopupConfig;
+        requests?: UsdtTopupRequestRecord[];
+      };
+      if (json.config) setUsdtConfig(json.config);
+      if (Array.isArray(json.requests)) setUsdtRequests(json.requests);
+    } catch {
+      // ignore transient network error
+    }
+  }, [accessToken]);
+
   useEffect(() => {
-    const t = window.setTimeout(() => void loadDeposits(), 0);
+    const t = window.setTimeout(() => {
+      void loadDeposits();
+      void loadUsdtData();
+    }, 0);
     return () => window.clearTimeout(t);
-  }, [loadDeposits]);
+  }, [loadDeposits, loadUsdtData]);
 
   const activeMethod = selectedMethod || status.enabledPaymentMethods[0] || '';
 
@@ -268,6 +303,23 @@ export function WalletPanel() {
           <Plus className="h-4 w-4" />
           <span>شحن المحفظة إلكترونياً</span>
         </button>
+
+        {usdtConfig.enabled && (
+          <button
+            type="button"
+            onClick={() => {
+              if (!user) {
+                setAuthModalOpen(true);
+                return;
+              }
+              setUsdtOpen(true);
+            }}
+            className="mt-2.5 flex min-h-[42px] w-full items-center justify-center gap-2 rounded-2xl border border-white/35 bg-white/15 text-xs font-extrabold text-white backdrop-blur-sm transition hover:bg-white/25 active:scale-[0.98]"
+          >
+            <Coins className="h-4 w-4" />
+            <span>شحن مبلغ كبير (USDT · TRON / BNB)</span>
+          </button>
+        )}
       </div>
 
       {/* Electronic Top-Up Availability Notice */}
@@ -321,6 +373,53 @@ export function WalletPanel() {
                       {meta.label}
                     </span>
                   </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* USDT Large Top-Up Requests */}
+      {user && usdtRequests.length > 0 && (
+        <div className="z-glass-card rounded-[24px] p-4 space-y-2.5">
+          <h3 className="text-sm font-black text-[#17183F] flex items-center gap-1.5">
+            <Coins className="h-4 w-4 text-emerald-600" />
+            <span>طلبات شحن المبالغ الكبيرة (USDT)</span>
+          </h3>
+          <div className="divide-y divide-[#702BE8]/10">
+            {usdtRequests.map((req) => {
+              const statusMeta =
+                req.status === 'approved'
+                  ? { label: 'تم الشحن', cls: 'bg-[#E5F8F1] text-[#0E7A58]' }
+                  : req.status === 'rejected'
+                  ? { label: 'مرفوض', cls: 'bg-[#FEE2E2] text-[#B91C1C]' }
+                  : { label: 'قيد المراجعة', cls: 'bg-[#FEF3C7] text-[#92400E]' };
+              return (
+                <div key={req.id} className="flex items-start justify-between gap-2 py-2.5 text-xs">
+                  <div className="min-w-0">
+                    <p className="font-extrabold text-[#17183F] tabular-nums">
+                      {req.amount_usdt} USDT · {USDT_NETWORK_META[req.network].shortLabel}
+                    </p>
+                    <p className="text-[10px] font-bold text-[#4F20C7] tabular-nums mt-0.5">
+                      {req.status === 'approved' ? 'المُضاف: ' : 'التقديري: '}
+                      {formatLYD(req.credited_lyd ?? req.estimated_lyd)}
+                    </p>
+                    <p className="text-[10px] text-[#656583] mt-0.5 truncate" dir="ltr">
+                      Tx: {req.tx_hash}
+                    </p>
+                    {req.admin_note && (
+                      <p className="text-[10px] text-[#656583] mt-0.5">
+                        الإدارة: {req.admin_note}
+                      </p>
+                    )}
+                    <p className="text-[10px] text-[#8E8EA9] mt-0.5">
+                      {formatArabicDate(req.created_at)}
+                    </p>
+                  </div>
+                  <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${statusMeta.cls}`}>
+                    {statusMeta.label}
+                  </span>
                 </div>
               );
             })}
@@ -546,6 +645,17 @@ export function WalletPanel() {
           </div>
         </div>
       )}
+
+      <UsdtTopupModal
+        open={usdtOpen}
+        config={usdtConfig}
+        accessToken={accessToken}
+        onClose={() => setUsdtOpen(false)}
+        onSubmitted={(req) => {
+          setUsdtRequests((prev) => [req, ...prev]);
+        }}
+        onNotify={showToast}
+      />
     </div>
   );
 }

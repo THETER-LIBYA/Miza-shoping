@@ -17,16 +17,23 @@ import {
   ShoppingBag,
 } from 'lucide-react';
 import {
-  ZARKON_COMPANY,
-  ZARKON_PROCESS,
-  ZARKON_PROJECT_TYPES,
-  ZARKON_SERVICES,
-} from '@/lib/company';
+  DEFAULT_ZARKON_PAGE_CONTENT,
+  buildPhoneHref,
+  buildWhatsappHref,
+  type ZarkonPageContent,
+} from '@/lib/zarkon-page';
 
-export function ZarkonCompanyPage() {
+export function ZarkonCompanyPage({
+  content = DEFAULT_ZARKON_PAGE_CONTENT,
+}: {
+  content?: ZarkonPageContent;
+}) {
+  const phoneHref = buildPhoneHref(content.phoneDisplay);
+  const whatsappHref = buildWhatsappHref(content.whatsappDigits);
+  const emailHref = `mailto:${content.email}`;
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const [projectType, setProjectType] = useState<string>(ZARKON_PROJECT_TYPES[0]);
+  const [projectType, setProjectType] = useState<string>(content.projectTypes[0] ?? '');
   const [details, setDetails] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submittedMessage, setSubmittedMessage] = useState<string | null>(null);
@@ -55,7 +62,7 @@ export function ZarkonCompanyPage() {
 
     setErrorMsg(null);
     const formatted = [
-      `طلب مشروع جديد — ${ZARKON_COMPANY.brandEn}`,
+      `طلب مشروع جديد — ${content.brandEn}`,
       `الاسم: ${cleanName}`,
       `رقم الهاتف: ${cleanPhone}`,
       `نوع الخدمة: ${projectType}`,
@@ -66,17 +73,17 @@ export function ZarkonCompanyPage() {
   };
 
   const whatsappInquiryUrl = submittedMessage
-    ? `${ZARKON_COMPANY.whatsappHref}?text=${encodeURIComponent(submittedMessage)}`
-    : `${ZARKON_COMPANY.whatsappHref}?text=${encodeURIComponent(
-        `السلام عليكم، أرغب في الاستفسار عن خدمات ${ZARKON_COMPANY.nameAr}.`
+    ? `${whatsappHref}?text=${encodeURIComponent(submittedMessage)}`
+    : `${whatsappHref}?text=${encodeURIComponent(
+        `السلام عليكم، أرغب في الاستفسار عن خدمات ${content.nameAr}.`
       )}`;
 
   const emailInquiryUrl = submittedMessage
-    ? `${ZARKON_COMPANY.emailHref}?subject=${encodeURIComponent(
+    ? `${emailHref}?subject=${encodeURIComponent(
         `طلب مشروع: ${projectType} — ${name.trim()}`
       )}&body=${encodeURIComponent(submittedMessage)}`
-    : `${ZARKON_COMPANY.emailHref}?subject=${encodeURIComponent(
-        `استفسار — ${ZARKON_COMPANY.nameAr}`
+    : `${emailHref}?subject=${encodeURIComponent(
+        `استفسار — ${content.nameAr}`
       )}`;
 
   return (
@@ -89,7 +96,7 @@ export function ZarkonCompanyPage() {
             href="/zarkon"
             className="text-xl font-black tracking-tight text-[#17183F] whitespace-nowrap shrink-0"
           >
-            {ZARKON_COMPANY.brandEn}
+            {content.brandEn}
           </Link>
 
           {/* Zone 2: Clean single-line text nav links */}
@@ -145,22 +152,23 @@ export function ZarkonCompanyPage() {
               className="flex flex-col justify-center lg:col-span-6"
             >
               <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#656583]">
-                <span>{ZARKON_COMPANY.cityAr}</span>
+                <span>{content.cityAr}</span>
                 <span aria-hidden="true">·</span>
-                <span className="tabular-nums">تأسست {ZARKON_COMPANY.foundedYear}</span>
-                <span aria-hidden="true">·</span>
-                <span>{ZARKON_COMPANY.streetAr}</span>
+                <span className="tabular-nums">تأسست {content.foundedYear}</span>
+                {content.streetAr && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>{content.streetAr}</span>
+                  </>
+                )}
               </div>
 
               <h1 className="mt-4 max-w-2xl text-[clamp(2rem,4vw,3.1rem)] font-black leading-[1.18] text-[#17183F] text-balance">
-                {ZARKON_COMPANY.nameAr}
+                {content.nameAr}
               </h1>
 
               <p className="mt-4 max-w-xl text-base leading-[1.75] text-[#4E4E70]">
-                {ZARKON_COMPANY.taglineAr} نصمم ونطوّر المواقع، تطبيقات الجوال، ومنظومات الأعمال
-                المخصّصة — ونوفّر عبر متجرنا الرسمي{' '}
-                <strong className="text-[#17183F]">{ZARKON_COMPANY.storeNameAr}</strong> حلولاً رقمية
-                جاهزة للانطلاق الفوري مع دعم فني مباشر من طرابلس.
+                {content.taglineAr} {content.heroBodyAr}
               </p>
 
               <div className="mt-7 flex flex-wrap items-center gap-4">
@@ -189,10 +197,11 @@ export function ZarkonCompanyPage() {
               <div className="relative h-full min-h-[260px] w-full overflow-hidden rounded-3xl border border-[#17183F]/10 bg-gradient-to-br from-[#EDE9FA] via-[#E4E7FB] to-[#D8DFF6] sm:min-h-[360px]">
                 {!officeImgError ? (
                   <Image
-                    src={ZARKON_COMPANY.officeImage}
-                    alt="مقر شركة زاركون لتقنية المعلومات"
+                    src={content.officeImage}
+                    alt={content.nameAr}
                     fill
                     priority
+                    unoptimized={content.officeImage.startsWith('http')}
                     sizes="(max-width: 1024px) 100vw, 50vw"
                     referrerPolicy="no-referrer"
                     onError={() => setOfficeImgError(true)}
@@ -201,10 +210,10 @@ export function ZarkonCompanyPage() {
                 ) : (
                   <div className="flex h-full min-h-[260px] flex-col items-center justify-center p-8 text-center">
                     <p className="text-3xl font-black tracking-tight text-[#17183F]">
-                      {ZARKON_COMPANY.brandEn}
+                      {content.brandEn}
                     </p>
                     <p className="mt-2 text-sm font-bold text-[#525272]">
-                      {ZARKON_COMPANY.nameAr}
+                      {content.nameAr}
                     </p>
                   </div>
                 )}
@@ -217,33 +226,33 @@ export function ZarkonCompanyPage() {
             <div className="px-5 py-4 sm:border-b sm:border-[#17183F]/10 lg:border-b-0">
               <p className="text-xs font-bold text-[#656583]">سنة التأسيس</p>
               <p className="mt-1 text-lg font-black text-[#17183F] tabular-nums">
-                {ZARKON_COMPANY.foundedYear}
+                {content.foundedYear}
               </p>
             </div>
             <div className="px-5 py-4 sm:border-b sm:border-[#17183F]/10 sm:border-r lg:border-b-0 lg:border-r-0">
               <p className="text-xs font-bold text-[#656583]">المقر الرئيسي</p>
               <p className="mt-1 text-sm font-extrabold text-[#17183F]">
-                {ZARKON_COMPANY.streetAr} · {ZARKON_COMPANY.landmarkAr}
+                {[content.streetAr, content.landmarkAr].filter(Boolean).join(' · ')}
               </p>
             </div>
             <div className="px-5 py-4">
               <p className="text-xs font-bold text-[#656583]">الهاتف المباشر</p>
               <a
-                href={ZARKON_COMPANY.phoneHref}
+                href={phoneHref}
                 dir="ltr"
                 className="mt-1 inline-block text-base font-black text-[#17183F] hover:text-[#702BE8] tabular-nums"
               >
-                {ZARKON_COMPANY.phoneDisplay}
+                {content.phoneDisplay}
               </a>
             </div>
             <div className="px-5 py-4 sm:border-r sm:border-[#17183F]/10 lg:border-r-0">
               <p className="text-xs font-bold text-[#656583]">البريد الرسمي</p>
               <a
-                href={ZARKON_COMPANY.emailHref}
+                href={emailHref}
                 dir="ltr"
                 className="mt-1 inline-block text-base font-black text-[#17183F] hover:text-[#702BE8]"
               >
-                {ZARKON_COMPANY.email}
+                {content.email}
               </a>
             </div>
           </div>
@@ -258,23 +267,12 @@ export function ZarkonCompanyPage() {
                   01. من نحن
                 </h2>
                 <p className="mt-2 text-sm font-bold text-[#656583]">
-                  هوية تقنية مستقرة في قلب طرابلس منذ {ZARKON_COMPANY.foundedYear}
+                  {content.aboutSubtitleAr}
                 </p>
               </div>
               <div className="space-y-4 text-[15px] leading-[1.85] text-[#3F3F5E] lg:col-span-8">
-                <p>
-                  انطلقت <strong className="text-[#17183F]">{ZARKON_COMPANY.nameAr} ({ZARKON_COMPANY.brandEn})</strong>{' '}
-                  عام <span className="tabular-nums font-bold">{ZARKON_COMPANY.foundedYear}</span> من شارع
-                  عمر المختار بالقرب من ميدان الشهداء في طرابلس، برؤية واضحة: تقديم حلول برمجية عملية
-                  ومستقرة تناسب السوق الليبي وتخدم أصحاب المتاجر والشركات دون تعقيد.
-                </p>
-                <p>
-                  لأن بعض المشاريع تحتاج انطلاقاً فورياً بينما تحتاج أخرى لتفصيل خاص، أطلقنا منصة{' '}
-                  <strong className="text-[#17183F]">{ZARKON_COMPANY.storeNameAr}</strong> لتكون واجهتنا
-                  الرقمية لشراء المنصات والتطبيقات ومنظومات الأعمال الجاهزة، إلى جانب فريق التطوير لدينا
-                  الذي ينفّذ المشاريع المخصّصة ويربط خدمات الدفع المحلي والرسائل القصيرة بأعلى درجات
-                  الموثوقية.
-                </p>
+                <p>{content.aboutParagraph1Ar}</p>
+                {content.aboutParagraph2Ar && <p>{content.aboutParagraph2Ar}</p>}
               </div>
             </div>
           </div>
@@ -289,7 +287,7 @@ export function ZarkonCompanyPage() {
                   02. خدماتنا وحلولنا التقنية
                 </h2>
                 <p className="mt-2 max-w-xl text-sm text-[#525272]">
-                  حلول برمجية مبنية للاستخدام الفعلي — من أول شاشة تصميم حتى ربط الدفع والدعم الفني.
+                  {content.servicesSubtitleAr}
                 </p>
               </div>
               <a
@@ -301,7 +299,7 @@ export function ZarkonCompanyPage() {
             </div>
 
             <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {ZARKON_SERVICES.map((svc) =>
+              {content.services.map((svc) =>
                 svc.featured ? (
                   <div
                     key={svc.index}
@@ -322,9 +320,10 @@ export function ZarkonCompanyPage() {
                     <div className="relative min-h-[220px] bg-gradient-to-br from-[#EAE6FB] to-[#D9E3F8] lg:col-span-5">
                       {!deskImgError ? (
                         <Image
-                          src={ZARKON_COMPANY.deskImage}
-                          alt="تصميم وتطوير المنصات الرقمية في زاركون"
+                          src={content.deskImage}
+                          alt={svc.title}
                           fill
+                          unoptimized={content.deskImage.startsWith('http')}
                           sizes="(max-width: 1024px) 100vw, 40vw"
                           referrerPolicy="no-referrer"
                           onError={() => setDeskImgError(true)}
@@ -332,7 +331,7 @@ export function ZarkonCompanyPage() {
                         />
                       ) : (
                         <div className="flex h-full items-center justify-center p-6 text-sm font-bold text-[#4E4E70]">
-                          {ZARKON_COMPANY.brandEn}
+                          {content.brandEn}
                         </div>
                       )}
                     </div>
@@ -368,11 +367,11 @@ export function ZarkonCompanyPage() {
               03. كيف ننفّذ مشروعك
             </h2>
             <p className="mt-2 max-w-xl text-sm text-[#525272]">
-              خطوات واضحة من أول مكالمة حتى تشغيل المشروع على استضافتك الرسمية.
+              {content.processSubtitleAr}
             </p>
 
             <div className="mt-10 grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">
-              {ZARKON_PROCESS.map((item) => (
+              {content.process.map((item) => (
                 <div key={item.step} className="border-t border-[#17183F]/15 pt-5">
                   <p className="text-2xl font-black text-[#702BE8] tabular-nums">{item.step}</p>
                   <h3 className="mt-3 text-base font-black text-[#17183F]">{item.title}</h3>
@@ -388,14 +387,13 @@ export function ZarkonCompanyPage() {
           <div className="flex flex-col items-start justify-between gap-6 rounded-3xl bg-[#17183F] p-7 text-white sm:p-10 md:flex-row md:items-center">
             <div className="max-w-xl">
               <p className="text-xs font-bold text-[#C6B2FF]">
-                إحدى منصات {ZARKON_COMPANY.nameAr}
+                {content.bridgeEyebrowAr}
               </p>
               <h2 className="mt-2 text-2xl font-black leading-snug sm:text-[28px]">
-                تبحث عن نظام أو متجر جاهز للتشغيل الآن؟
+                {content.bridgeTitleAr}
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-white/80">
-                تصفح {ZARKON_COMPANY.storeNameAr} لاستكشاف الحلول الرقمية الجاهزة، المنظومات،
-                والتطبيقات مع تفاصيل واضحة وشراء آمن بالدينار الليبي.
+                {content.bridgeBodyAr}
               </p>
             </div>
             <Link
@@ -428,9 +426,9 @@ export function ZarkonCompanyPage() {
                   <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-[#702BE8]" />
                   <div className="min-w-0">
                     <p className="font-extrabold text-[#17183F]">العنوان</p>
-                    <p className="mt-0.5 text-[#525272]">{ZARKON_COMPANY.addressAr}</p>
+                    <p className="mt-0.5 text-[#525272]">{content.addressAr}</p>
                     <a
-                      href={ZARKON_COMPANY.mapsHref}
+                      href={content.mapsHref}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-[#702BE8] hover:underline"
@@ -446,11 +444,11 @@ export function ZarkonCompanyPage() {
                   <div>
                     <p className="font-extrabold text-[#17183F]">الهاتف</p>
                     <a
-                      href={ZARKON_COMPANY.phoneHref}
+                      href={phoneHref}
                       dir="ltr"
                       className="mt-0.5 inline-block text-base font-black text-[#17183F] hover:text-[#702BE8] tabular-nums"
                     >
-                      {ZARKON_COMPANY.phoneDisplay}
+                      {content.phoneDisplay}
                     </a>
                   </div>
                 </div>
@@ -460,11 +458,11 @@ export function ZarkonCompanyPage() {
                   <div>
                     <p className="font-extrabold text-[#17183F]">البريد الإلكتروني</p>
                     <a
-                      href={ZARKON_COMPANY.emailHref}
+                      href={emailHref}
                       dir="ltr"
                       className="mt-0.5 inline-block text-base font-black text-[#17183F] hover:text-[#702BE8]"
                     >
-                      {ZARKON_COMPANY.email}
+                      {content.email}
                     </a>
                   </div>
                 </div>
@@ -473,14 +471,14 @@ export function ZarkonCompanyPage() {
                   <Clock className="mt-0.5 h-5 w-5 shrink-0 text-[#702BE8]" />
                   <div>
                     <p className="font-extrabold text-[#17183F]">أوقات العمل</p>
-                    <p className="mt-0.5 text-[#525272]">{ZARKON_COMPANY.workingHoursAr}</p>
+                    <p className="mt-0.5 text-[#525272]">{content.workingHoursAr}</p>
                   </div>
                 </div>
               </div>
 
               <div className="flex flex-wrap gap-3">
                 <a
-                  href={ZARKON_COMPANY.whatsappHref}
+                  href={whatsappHref}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#17183F]/15 bg-white px-4 py-2 text-xs font-extrabold text-[#17183F] transition hover:border-[#702BE8] hover:text-[#702BE8]"
@@ -489,7 +487,7 @@ export function ZarkonCompanyPage() {
                   <span>مراسلة عبر واتساب</span>
                 </a>
                 <a
-                  href={ZARKON_COMPANY.phoneHref}
+                  href={phoneHref}
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#17183F]/15 bg-white px-4 py-2 text-xs font-extrabold text-[#17183F] transition hover:border-[#702BE8] hover:text-[#702BE8]"
                 >
                   <Phone className="h-4 w-4 text-[#702BE8]" />
@@ -503,7 +501,7 @@ export function ZarkonCompanyPage() {
               <div className="rounded-3xl border border-[#17183F]/10 bg-white p-6 sm:p-8">
                 <h3 className="text-xl font-black text-[#17183F]">طلب مشروع أو عرض سعر</h3>
                 <p className="mt-1 text-xs text-[#656583]">
-                  املأ التفاصيل التالية لتجهيز طلبك وإرساله مباشرة إلى فريق {ZARKON_COMPANY.brandEn} عبر
+                  املأ التفاصيل التالية لتجهيز طلبك وإرساله مباشرة إلى فريق {content.brandEn} عبر
                   واتساب أو البريد الرسمي.
                 </p>
 
@@ -585,7 +583,7 @@ export function ZarkonCompanyPage() {
                         onChange={(e) => setProjectType(e.target.value)}
                         className="mt-1.5 w-full rounded-xl border border-[#17183F]/15 bg-[#F9F8FD] px-3.5 py-3 text-sm font-medium text-[#17183F] outline-none transition focus:border-[#702BE8] focus:bg-white"
                       >
-                        {ZARKON_PROJECT_TYPES.map((opt) => (
+                        {content.projectTypes.map((opt) => (
                           <option key={opt} value={opt}>
                             {opt}
                           </option>
@@ -631,19 +629,19 @@ export function ZarkonCompanyPage() {
         <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 text-xs text-[#656583] sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           <div className="space-y-1">
             <p className="text-sm font-black text-[#17183F]">
-              {ZARKON_COMPANY.brandEn} — {ZARKON_COMPANY.nameAr}
+              {content.brandEn} — {content.nameAr}
             </p>
-            <p>{ZARKON_COMPANY.addressAr} · تأسست {ZARKON_COMPANY.foundedYear}</p>
+            <p>{content.addressAr} · تأسست {content.foundedYear}</p>
           </div>
           <div className="flex flex-wrap items-center gap-4 font-bold">
             <Link href="/" className="hover:text-[#17183F]">
               متجر ميزا شوب
             </Link>
-            <a href={ZARKON_COMPANY.phoneHref} dir="ltr" className="hover:text-[#17183F] tabular-nums">
-              {ZARKON_COMPANY.phoneDisplay}
+            <a href={phoneHref} dir="ltr" className="hover:text-[#17183F] tabular-nums">
+              {content.phoneDisplay}
             </a>
-            <a href={ZARKON_COMPANY.emailHref} dir="ltr" className="hover:text-[#17183F]">
-              {ZARKON_COMPANY.email}
+            <a href={emailHref} dir="ltr" className="hover:text-[#17183F]">
+              {content.email}
             </a>
             <span className="tabular-nums">© {new Date().getFullYear()}</span>
           </div>

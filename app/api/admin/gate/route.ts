@@ -73,6 +73,14 @@ export async function POST(req: NextRequest) {
 
   const res = NextResponse.json({ ok: true, unlocked: true });
   attachAdminGateCookie(res);
+  if (req.cookies.get('miza_ignore_analytics')?.value !== '0') {
+    res.cookies.set('miza_ignore_analytics', '1', {
+      path: '/',
+      maxAge: 31536000,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+    });
+  }
   return res;
 }
 

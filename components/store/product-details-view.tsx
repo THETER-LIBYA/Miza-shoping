@@ -27,9 +27,11 @@ import {
   Star,
   UserCheck,
   X,
+  Download,
+  Wrench,
   Zap,
 } from 'lucide-react';
-import type { Product, Review } from '@/types/zarnix';
+import type { FulfillmentChoice, Product, Review } from '@/types/zarnix';
 import { useStore } from '@/context/store-context';
 import { ZarnixLogo } from '@/components/brand/zarnix-logo';
 import { ClayIconBox, DynamicIcon } from '@/components/ui/clay-icon';
@@ -37,6 +39,7 @@ import { ProductCard } from '@/components/store/product-card';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import {
   resolveEffectiveDeliveryDuration,
+  resolveProductSetupChoiceMeta,
   resolveRequiresBuyerSubmission,
 } from '@/lib/delivery-onboarding';
 import {
@@ -182,6 +185,7 @@ export function ProductDetailsView({
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [expandedInfo, setExpandedInfo] = useState(false);
   const [reviewIdx, setReviewIdx] = useState(0);
+  const [selectedChoice, setSelectedChoice] = useState<FulfillmentChoice>('download_only');
 
   // Real reviews from Supabase (strictly zero fake reviews)
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -337,10 +341,25 @@ export function ProductDetailsView({
   };
 
   const fav = isFavorite(product.id);
-  const discount = calcDiscountPercent(product.price_lyd, product.original_price_lyd);
   const deliveryMeta = getDeliveryTypeMeta(product.delivery_type);
-  const deliveryDuration = resolveEffectiveDeliveryDuration(product, deliveryMetaMap);
-  const requiresOnboarding = resolveRequiresBuyerSubmission(product, deliveryMetaMap);
+  const choiceMeta = resolveProductSetupChoiceMeta(product, deliveryMetaMap);
+  const effectiveChoice: FulfillmentChoice | undefined = choiceMeta.allowSetupChoice
+    ? selectedChoice
+    : undefined;
+  const effectiveSetupFee =
+    choiceMeta.allowSetupChoice && selectedChoice === 'full_setup'
+      ? choiceMeta.setupPriceLyd
+      : 0;
+  const displayPriceLyd = product.price_lyd + effectiveSetupFee;
+  const discount = calcDiscountPercent(product.price_lyd, product.original_price_lyd);
+  const deliveryDuration = choiceMeta.allowSetupChoice
+    ? selectedChoice === 'full_setup'
+      ? choiceMeta.setupDurationAr
+      : choiceMeta.downloadDurationAr
+    : resolveEffectiveDeliveryDuration(product, deliveryMetaMap);
+  const requiresOnboarding = choiceMeta.allowSetupChoice
+    ? selectedChoice === 'full_setup'
+    : resolveRequiresBuyerSubmission(product, deliveryMetaMap);
   const isSoldOut = product.is_unique_asset && product.is_sold;
 
   const descriptionBlocks = useMemo(
@@ -388,7 +407,7 @@ export function ProductDetailsView({
 
   const handleBuyNow = () => {
     if (isSoldOut) return;
-    addToCart(product);
+    addToCart(product, effectiveChoice, effectiveSetupFee);
     setActiveTab('cart');
     router.push('/');
   };
@@ -565,9 +584,9 @@ export function ProductDetailsView({
                   <div className="flex flex-wrap items-center gap-2 tabular-nums">
                     <div className="relative inline-flex flex-col items-center">
                       <span className="inline-flex items-center justify-center rounded-full bg-gradient-to-l from-[#6F2BE8] to-[#944BF8] px-4 sm:px-5 py-1.5 text-[17px] sm:text-[21px] font-black leading-none text-white shadow-[0_10px_22px_-6px_rgba(112,43,232,0.58)] whitespace-nowrap">
-                        {formatLYD(product.price_lyd)}
+                        {formatLYD(displayPriceLyd)}
                       </span>
-                      {discount > 0 && (
+                      {discount > 0 && effectiveSetupFee === 0 && (
                         <span className="-mt-1.5 rounded-full bg-gradient-to-l from-[#F59E0B] to-[#FFCA45] px-2.5 py-0.5 text-[10px] font-black text-[#17183F] shadow-sm whitespace-nowrap">
                           خصم {discount}%
                         </span>
@@ -760,7 +779,115 @@ export function ProductDetailsView({
             )}
           </div>
 
-          {requiresOnboarding && (
+          {/* Dual Fulfillment Choice Selector (Download Only vs Full Setup by Team) */}
+          {choiceMeta.allowSetupChoice && (
+            <div className="z-glass-card rounded-[22px] p-3.5 sm:p-4 space-y-2.5 border border-[#702BE8]/20">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[13px] sm:text-sm font-black text-[#17183F]">
+                  اختر طريقة استلام المشروع
+                </h2>
+                <span className="text-[10.5px] font-bold text-[#656583]">يمكنك التغيير قبل الدفع</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {/* Option 1: Download Only */}
+                <button
+                  type="button"
+                  onClick={() => setSelectedChoice('download_only')}
+                  className={`flex items-start gap-2.5 rounded-2xl border-2 p-3 text-right transition active:scale-[0.99] ${
+                    selectedChoice === 'download_only'
+                      ? 'border-[#702BE8] bg-[#F5F0FF] shadow-[0_8px_20px_-10px_rgba(112,43,232,0.45)]'
+                      : 'border-slate-200/80 bg-white/90 hover:border-[#702BE8]/40'
+                  }`}
+                >
+                  <span
+                    className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                      selectedChoice === 'download_only'
+                        ? 'bg-[#702BE8] text-white'
+                        : 'bg-[#EFEAFE] text-[#5B24DC]'
+                    }`}
+                  >
+                    <Download className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1 space-y-1">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-[#17183F]">
+                        {choiceMeta.downloadTitleAr}
+                      </span>
+                      <span
+                        className={`h-4 w-4 shrink-0 rounded-full border-2 flex items-center justify-center ${
+                          selectedChoice === 'download_only'
+                            ? 'border-[#702BE8] bg-[#702BE8]'
+                            : 'border-slate-300 bg-white'
+                        }`}
+                      >
+                        {selectedChoice === 'download_only' && (
+                          <Check className="h-2.5 w-2.5 text-white stroke-[3]" />
+                        )}
+                      </span>
+                    </span>
+                    <span className="block text-[10.5px] font-bold text-[#0E7A58]">
+                      السعر الأساسي ({formatLYD(product.price_lyd)}) · {choiceMeta.downloadDurationAr}
+                    </span>
+                    <span className="block text-[10.5px] leading-relaxed text-[#656583]">
+                      يظهر المشروع مباشرةً في صفحة التحميلات بحسابك بدون تعبئة بيانات إضافية.
+                    </span>
+                  </span>
+                </button>
+
+                {/* Option 2: Full Setup by Team */}
+                <button
+                  type="button"
+                  onClick={() => setSelectedChoice('full_setup')}
+                  className={`flex items-start gap-2.5 rounded-2xl border-2 p-3 text-right transition active:scale-[0.99] ${
+                    selectedChoice === 'full_setup'
+                      ? 'border-[#702BE8] bg-[#F5F0FF] shadow-[0_8px_20px_-10px_rgba(112,43,232,0.45)]'
+                      : 'border-slate-200/80 bg-white/90 hover:border-[#702BE8]/40'
+                  }`}
+                >
+                  <span
+                    className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                      selectedChoice === 'full_setup'
+                        ? 'bg-[#702BE8] text-white'
+                        : 'bg-[#EFEAFE] text-[#5B24DC]'
+                    }`}
+                  >
+                    <Wrench className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1 space-y-1">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-[#17183F]">
+                        {choiceMeta.setupTitleAr}
+                      </span>
+                      <span
+                        className={`h-4 w-4 shrink-0 rounded-full border-2 flex items-center justify-center ${
+                          selectedChoice === 'full_setup'
+                            ? 'border-[#702BE8] bg-[#702BE8]'
+                            : 'border-slate-300 bg-white'
+                        }`}
+                      >
+                        {selectedChoice === 'full_setup' && (
+                          <Check className="h-2.5 w-2.5 text-white stroke-[3]" />
+                        )}
+                      </span>
+                    </span>
+                    <span className="block text-[10.5px] font-bold text-[#5B24DC] tabular-nums">
+                      {choiceMeta.setupPriceLyd > 0
+                        ? `+ ${formatLYD(choiceMeta.setupPriceLyd)} إضافية`
+                        : 'مشمول بنفس السعر'}
+                      {' · '}
+                      {choiceMeta.setupDurationAr}
+                    </span>
+                    <span className="block text-[10.5px] leading-relaxed text-[#656583]">
+                      بعد إتمام الدفع ستظهر لك تعليمات التجهيز لنركّب لك المشروع كاملاً.
+                    </span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {requiresOnboarding ? (
             <div className="flex items-start gap-2 rounded-[18px] bg-[#EFEAFE]/85 border border-[#702BE8]/15 px-3.5 py-2.5 text-[11px] sm:text-xs leading-relaxed text-[#4F20C7]">
               <ClipboardCheck className="h-4 w-4 shrink-0 mt-0.5 text-[#702BE8]" />
               <p>
@@ -769,7 +896,16 @@ export function ProductDetailsView({
                 <strong>طلباتي</strong>.
               </p>
             </div>
-          )}
+          ) : choiceMeta.allowSetupChoice ? (
+            <div className="flex items-start gap-2 rounded-[18px] bg-[#EBFBF5] border border-[#1DBB87]/25 px-3.5 py-2.5 text-[11px] sm:text-xs leading-relaxed text-[#065F46]">
+              <Download className="h-4 w-4 shrink-0 mt-0.5 text-[#0E7A58]" />
+              <p>
+                <strong className="font-extrabold">تحميل مباشر بدون خطوات إضافية:</strong> بعد
+                الدفع ستجد ملفات المشروع مباشرةً في{' '}
+                <strong>ملفك الشخصي ← التحميلات والملفات</strong>.
+              </p>
+            </div>
+          ) : null}
         </section>
 
         {/* 5. Product Info Split Card ("معلومات المنتج") — EXACT match to screenshot! */}
@@ -1201,7 +1337,7 @@ export function ProductDetailsView({
           <button
             type="button"
             disabled={isSoldOut}
-            onClick={() => addToCart(product)}
+            onClick={() => addToCart(product, effectiveChoice, effectiveSetupFee)}
             className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full z-btn-primary px-3 text-[13px] sm:text-[14.5px] font-black text-white transition active:scale-[0.98] disabled:opacity-50 whitespace-nowrap"
           >
             <ShoppingCart className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />

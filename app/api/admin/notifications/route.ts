@@ -21,6 +21,7 @@ export async function GET(req: NextRequest) {
       pendingOrdersRes,
       openTicketsRes,
       pendingDepositsRes,
+      pendingUsdtRes,
       staffPushRes,
     ] = await Promise.all([
       auth.userId
@@ -56,6 +57,11 @@ export async function GET(req: NextRequest) {
         .eq('status', 'pending')
         .order('created_at', { ascending: false })
         .limit(10),
+      auth.supabase
+        .from('app_settings')
+        .select('value, updated_at')
+        .like('key', 'usdt_req_%')
+        .limit(100),
       auth.userId
         ? auth.supabase
             .from('push_subscriptions')
@@ -74,7 +80,7 @@ export async function GET(req: NextRequest) {
       kind: 'order' | 'ticket' | 'deposit';
       title_ar: string;
       body_ar: string;
-      tab: 'orders' | 'reviews' | 'payments';
+      tab: 'orders' | 'reviews' | 'payments' | 'usdt';
       created_at: string;
     }> = [];
 
@@ -132,13 +138,36 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    let pendingUsdtCount = 0;
+    for (const row of pendingUsdtRes.data ?? []) {
+      const r = row.value as {
+        id?: string;
+        amount_usdt?: number;
+        network?: string;
+        estimated_lyd?: number;
+        status?: string;
+        created_at?: string;
+      } | null;
+      if (!r || (r.status !== 'pending' && r.status !== 'processing')) continue;
+      pendingUsdtCount += 1;
+      liveAlerts.push({
+        id: `live-usdt-${r.id ?? pendingUsdtCount}`,
+        kind: 'deposit',
+        title_ar: `طلب شحن كبير USDT (${r.amount_usdt ?? 0} ${r.network ?? ''})`,
+        body_ar: `المعادل التقديري: ${Number(r.estimated_lyd ?? 0).toFixed(2)} د.ل — اضغط لمراجعة التحويل وشحن المحفظة.`,
+        tab: 'usdt',
+        created_at: r.created_at ?? (row.updated_at as string) ?? new Date().toISOString(),
+      });
+    }
+
     liveAlerts.sort((a, b) => b.created_at.localeCompare(a.created_at));
 
     const unreadCount = unreadRes.count ?? 0;
     const pendingOrdersCount = pendingOrdersRes.count ?? 0;
     const openTicketsCount = openTicketsRes.count ?? 0;
     const pendingDepositsCount = pendingDepositsRes.count ?? 0;
-    const totalAttention = unreadCount + pendingOrdersCount + openTicketsCount + pendingDepositsCount;
+    const totalAttention =
+      unreadCount + pendingOrdersCount + openTicketsCount + pendingDepositsCount + pendingUsdtCount;
 
     return NextResponse.json(
       {

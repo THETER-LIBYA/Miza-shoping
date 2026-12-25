@@ -2,11 +2,11 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Clock, Loader2, Minus, Plus, ShoppingCart, Tag, Trash2, Wallet, X } from 'lucide-react';
+import { Clock, Download, Loader2, Minus, Plus, ShoppingCart, Tag, Trash2, Wallet, Wrench, X } from 'lucide-react';
 import { useStore } from '@/context/store-context';
 import {
   resolveEffectiveDeliveryDuration,
-  resolveRequiresBuyerSubmission,
+  resolveProductSetupChoiceMeta,
 } from '@/lib/delivery-onboarding';
 import { formatLYD, getDeliveryTypeMeta } from '@/lib/format';
 import { verifyBiometricStepUp } from '@/lib/biometrics-client';
@@ -36,6 +36,10 @@ export function CartTab() {
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
+  const baseProductsSubtotal = cart.reduce(
+    (sum, item) => sum + item.product.price_lyd * item.quantity,
+    0
+  );
   const total = Math.max(0, cartSubtotal - couponDiscount);
 
   const handleApplyCoupon = async () => {
@@ -47,7 +51,7 @@ export function CartTab() {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ZarnixStore' },
-        body: JSON.stringify({ code: couponCode.trim(), subtotal_lyd: cartSubtotal }),
+        body: JSON.stringify({ code: couponCode.trim(), subtotal_lyd: baseProductsSubtotal }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -88,7 +92,11 @@ export function CartTab() {
         credentials: 'include',
         headers,
         body: JSON.stringify({
-          items: cart.map((c) => ({ product_id: c.product.id, quantity: c.quantity })),
+          items: cart.map((c) => ({
+            product_id: c.product.id,
+            quantity: c.quantity,
+            ...(c.fulfillmentChoice ? { fulfillment_choice: c.fulfillmentChoice } : {}),
+          })),
           coupon_code: appliedCode,
         }),
       });
@@ -96,7 +104,11 @@ export function CartTab() {
         ok?: boolean;
         error?: string;
         code?: string;
-        result?: { order_number?: string };
+        result?: {
+          order_number?: string;
+          requires_setup?: boolean;
+          all_downloads?: boolean;
+        };
       };
       if (res.status === 428 && data.code === 'BIOMETRIC_STEP_UP_REQUIRED' && !retryAfterStepUp) {
         const stepUp = await verifyBiometricStepUp('wallet', accessToken);
@@ -114,9 +126,8 @@ export function CartTab() {
         }
         return;
       }
-      const needsOnboarding = cart.some((item) =>
-        resolveRequiresBuyerSubmission(item.product, deliveryMeta)
-      );
+      const needsOnboarding = Boolean(data.result?.requires_setup);
+      const goDownloads = Boolean(data.result?.all_downloads) && !needsOnboarding;
       clearCart();
       setAppliedCode(null);
       setCouponDiscount(0);
@@ -124,10 +135,10 @@ export function CartTab() {
       showToast(
         needsOnboarding
           ? `تم الطلب ${data.result?.order_number ?? ''} بنجاح — أكمل تعليمات التجهيز بالأسفل للبدء.`
-          : `تم إنشاء الطلب ${data.result?.order_number ?? ''} بنجاح`,
+          : `تم الطلب ${data.result?.order_number ?? ''} بنجاح — مشروعك جاهز الآن في صفحة التحميلات.`,
         'success'
       );
-      setAccountSection('orders');
+      setAccountSection(goDownloads ? 'downloads' : 'orders');
       setActiveTab('account');
     } catch {
       setCheckoutError('تعذر الاتصال بالخادم لإتمام الطلب.');
@@ -179,7 +190,17 @@ export function CartTab() {
 
       {/* Cart Items */}
       <div className="space-y-3">
-        {cart.map(({ product, quantity }) => (
+        {cart.map(({ product, quantity, fulfillmentChoice, setupPriceLyd }) => {
+          const choiceMeta = resolveProductSetupChoiceMeta(product, deliveryMeta);
+          const isSetup = fulfillmentChoice === 'full_setup';
+          const isDownloadOnly = fulfillmentChoice === 'download_only';
+          const lineExtra = isSetup ? Math.max(0, Number(setupPriceLyd ?? 0)) : 0;
+          const lineDuration = isSetup
+            ? choiceMeta.setupDurationAr
+            : isDownloadOnly
+              ? choiceMeta.downloadDurationAr
+              : resolveEffectiveDeliveryDuration(product, deliveryMeta);
+          return (
           <div
             key={product.id}
             className="z-glass-card flex items-center gap-3 rounded-[22px] p-3"
@@ -202,13 +223,31 @@ export function CartTab() {
                 {getDeliveryTypeMeta(product.delivery_type).short_ar}
                 {product.is_unique_asset ? ' · نسخة واحدة فقط' : ''}
               </p>
-              <p className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-bold text-[#5B24DC]">
+              {(isSetup || isDownloadOnly) && (
+                <p className="mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-[#EFEAFE] text-[#4F20C7]">
+                  {isSetup ? (
+                    <>
+                      <Wrench className="h-3 w-3 shrink-0" />
+                      <span>
+                        تركيب وتشغيل كامل
+                        {lineExtra > 0 ? ` (+${formatLYD(lineExtra)})` : ''}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="h-3 w-3 shrink-0 text-[#0E7A58]" />
+                      <span className="text-[#065F46]">تحميل ملفات المشروع فقط</span>
+                    </>
+                  )}
+                </p>
+              )}
+              <p className="mt-1 flex items-center gap-1 text-[10.5px] font-bold text-[#5B24DC]">
                 <Clock className="h-3 w-3 shrink-0" />
-                <span>مدة التسليم: {resolveEffectiveDeliveryDuration(product, deliveryMeta)}</span>
+                <span>مدة التسليم: {lineDuration}</span>
               </p>
               <div className="mt-2 flex items-center justify-between gap-2">
                 <span className="text-sm font-black text-[#5B24DC] tabular-nums">
-                  {formatLYD(product.price_lyd * quantity)}
+                  {formatLYD((product.price_lyd + lineExtra) * quantity)}
                 </span>
                 <div className="flex items-center gap-1.5">
                   {product.allow_multiple_qty && !product.is_unique_asset && (
@@ -244,7 +283,8 @@ export function CartTab() {
               </div>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Coupon */}

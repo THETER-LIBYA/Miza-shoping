@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import {
+  loadOrderChoiceMaps,
   loadOrderOnboardingMaps,
   orderOnboardingKey,
 } from '@/lib/delivery-onboarding';
@@ -74,7 +75,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'المنتج غير موجود داخل هذا الطلب.' }, { status: 404 });
   }
 
-  const existingByOrder = await loadOrderOnboardingMaps(auth.supabase, [order_id]);
+  const [existingByOrder, choiceByOrder] = await Promise.all([
+    loadOrderOnboardingMaps(auth.supabase, [order_id]),
+    loadOrderChoiceMaps(auth.supabase, [order_id]),
+  ]);
+  if (choiceByOrder[order_id]?.[order_item_id]?.choice === 'download_only') {
+    return NextResponse.json(
+      { error: 'هذا الطلب بصيغة تحميل ملفات فقط ولا يتطلب إرسال بيانات تجهيز.' },
+      { status: 400 }
+    );
+  }
   const existingMap = existingByOrder[order_id] ?? {};
   const previous = existingMap[order_item_id];
 
