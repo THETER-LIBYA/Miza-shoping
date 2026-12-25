@@ -9,7 +9,7 @@ import { getSupabaseAdminClient, getSupabasePublicServerClient } from '@/lib/sup
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-const PUBLIC_KEYS = ['store_public', 'payments_public', 'policies_public'] as const;
+const PUBLIC_KEYS = ['store_public', 'payments_public', 'policies_public', 'features_public'] as const;
 
 export async function GET() {
   const headers = {

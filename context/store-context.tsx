@@ -165,6 +165,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           store: data.store,
           payments: data.payments,
           policies: data.policies,
+          features: data.features ?? DEFAULT_PUBLIC_SETTINGS.features,
         });
       }
       if (data?.deliveryMeta && typeof data.deliveryMeta === 'object') {

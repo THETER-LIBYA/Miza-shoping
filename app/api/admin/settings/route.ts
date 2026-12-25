@@ -75,10 +75,18 @@ const policiesPublicSchema = z.object({
   }),
 });
 
+const featuresPublicSchema = z.object({
+  key: z.literal('features_public'),
+  value: z.object({
+    reviews_enabled: z.boolean(),
+  }),
+});
+
 const settingSchema = z.discriminatedUnion('key', [
   storePublicSchema,
   paymentsPublicSchema,
   policiesPublicSchema,
+  featuresPublicSchema,
 ]);
 
 export async function PATCH(req: NextRequest) {

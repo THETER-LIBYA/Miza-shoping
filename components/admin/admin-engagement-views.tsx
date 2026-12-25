@@ -63,14 +63,19 @@ export function AdminReviewsSupportView({
   accessToken,
   isStaffReady,
   onNotify,
+  onSettingsChanged,
 }: {
   accessToken: string | null;
   isStaffReady: boolean;
   onNotify: NotifyFn;
+  onSettingsChanged?: () => void;
 }) {
+  const { storeSettings } = useStore();
   const [subTab, setSubTab] = useState<'tickets' | 'reviews'>('tickets');
   const [reviews, setReviews] = useState<AdminReview[]>([]);
   const [tickets, setTickets] = useState<AdminTicket[]>([]);
+  const [reviewsEnabled, setReviewsEnabled] = useState<boolean>(storeSettings.features.reviews_enabled);
+  const [togglingGlobal, setTogglingGlobal] = useState(false);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState<Record<string, string>>({});
@@ -81,10 +86,16 @@ export function AdminReviewsSupportView({
     if (!isStaffReady) return;
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/reviews-support', {
-        credentials: 'include',
-        headers: adminHeaders(accessToken),
-      });
+      const [res, settingsRes] = await Promise.all([
+        fetch('/api/admin/reviews-support', {
+          credentials: 'include',
+          headers: adminHeaders(accessToken),
+        }),
+        fetch('/api/admin/settings', {
+          credentials: 'include',
+          headers: adminHeaders(accessToken),
+        }),
+      ]);
       const data = (await res.json().catch(() => ({}))) as {
         reviews?: AdminReview[];
         tickets?: AdminTicket[];
@@ -96,10 +107,51 @@ export function AdminReviewsSupportView({
       }
       setReviews(data.reviews ?? []);
       setTickets(data.tickets ?? []);
+      if (settingsRes.ok) {
+        const sData = (await settingsRes.json().catch(() => ({}))) as {
+          settings?: Array<{ key: string; value?: { reviews_enabled?: boolean } }>;
+        };
+        const feat = sData.settings?.find((s) => s.key === 'features_public')?.value;
+        if (typeof feat?.reviews_enabled === 'boolean') {
+          setReviewsEnabled(feat.reviews_enabled);
+        }
+      }
     } finally {
       setLoading(false);
     }
   }, [accessToken, isStaffReady, onNotify]);
+
+  const handleToggleGlobalReviews = async () => {
+    if (!isStaffReady || togglingGlobal) return;
+    const next = !reviewsEnabled;
+    setTogglingGlobal(true);
+    try {
+      const res = await fetch('/api/admin/settings', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: adminHeaders(accessToken, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          key: 'features_public',
+          value: { reviews_enabled: next },
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        onNotify(data.error || 'تعذر تحديث إعداد التقييمات.', 'error');
+        return;
+      }
+      setReviewsEnabled(next);
+      onSettingsChanged?.();
+      onNotify(
+        next
+          ? 'تم إظهار قسم التقييمات والتعليقات في المتجر بالكامل.'
+          : 'تم إخفاء قسم التقييمات والتعليقات من المتجر بالكامل (البيانات محفوظة).',
+        'success'
+      );
+    } finally {
+      setTogglingGlobal(false);
+    }
+  };
 
   useEffect(() => {
     const t = window.setTimeout(() => void load(), 0);
@@ -232,6 +284,57 @@ export function AdminReviewsSupportView({
         <EmptyState icon={MessageSquare} title="بانتظار ربط قاعدة البيانات" description="سجّل دخول فريق الدعم أو الإدارة بعد ربط Supabase." />
       ) : (
         <>
+          {/* Global Show/Hide Reviews Switch */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+            <div className="flex items-start gap-3 min-w-0">
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                  reviewsEnabled
+                    ? 'bg-emerald-50 text-emerald-600'
+                    : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                {reviewsEnabled ? <Eye className="h-5 w-5" /> : <EyeOff className="h-5 w-5" />}
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-xs sm:text-sm font-black text-[#17183F]">
+                    ظهور التقييمات والتعليقات في المتجر
+                  </p>
+                  <StatusBadge tone={reviewsEnabled ? 'green' : 'slate'}>
+                    {reviewsEnabled ? 'مفعّل وظاهر للعملاء' : 'مخفي حالياً'}
+                  </StatusBadge>
+                </div>
+                <p className="mt-0.5 text-[11px] font-medium text-slate-500 leading-relaxed">
+                  {reviewsEnabled
+                    ? 'قسم «آراء العملاء» ونجوم التقييم ظاهرة الآن في بطاقات وصفحات المنتجات مع إمكانية إضافة تقييم للمشترين.'
+                    : 'القسم ونجوم التقييم وخيار «الأعلى تقييماً» مخفية تماماً عن الزوار حالياً دون حذف أي بيانات. يمكنك تفعيلها بنقرة واحدة متى شئت.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={togglingGlobal}
+              onClick={() => void handleToggleGlobalReviews()}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition disabled:opacity-60 ${
+                reviewsEnabled
+                  ? 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  : 'bg-[#702BE8] text-white shadow-sm hover:bg-[#5B21B6]'
+              }`}
+            >
+              {togglingGlobal ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : reviewsEnabled ? (
+                <EyeOff className="h-3.5 w-3.5" />
+              ) : (
+                <Eye className="h-3.5 w-3.5" />
+              )}
+              <span>
+                {reviewsEnabled ? 'إخفاء التقييمات مؤقتاً' : 'إظهار التقييمات في المتجر'}
+              </span>
+            </button>
+          </div>
+
           <div className="flex gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 w-fit">
             <button
               type="button"

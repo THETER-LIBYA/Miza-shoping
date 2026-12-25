@@ -17,7 +17,8 @@ const BADGE_TONES: Record<string, string> = {
 };
 
 export function ProductCard({ product }: { product: Product }) {
-  const { deliveryMeta: deliveryMetaMap } = useStore();
+  const { deliveryMeta: deliveryMetaMap, storeSettings } = useStore();
+  const reviewsEnabled = storeSettings.features.reviews_enabled;
   const discount = calcDiscountPercent(product.price_lyd, product.original_price_lyd);
   const badgeClass = BADGE_TONES[product.badge_tone ?? 'purple'] ?? BADGE_TONES.purple;
   const deliveryMeta = getDeliveryTypeMeta(product.delivery_type);
@@ -67,7 +68,7 @@ export function ProductCard({ product }: { product: Product }) {
           <span className="font-semibold text-[#656583] truncate">
             {deliveryMeta.short_ar}
           </span>
-          {product.reviews_count > 0 && (
+          {reviewsEnabled && product.reviews_count > 0 && (
             <span className="inline-flex items-center gap-0.5 font-bold text-[#17183F] tabular-nums shrink-0">
               <Star className="h-3 w-3 fill-[#FFBD35] text-[#FFBD35]" />
               {product.rating_avg.toFixed(1)}

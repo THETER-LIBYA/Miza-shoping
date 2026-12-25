@@ -19,10 +19,15 @@ export interface PublicPoliciesInfo {
   delivery_notice: string;
 }
 
+export interface PublicFeaturesInfo {
+  reviews_enabled: boolean;
+}
+
 export interface PublicStoreSettings {
   store: PublicStoreInfo;
   payments: PublicPaymentsInfo;
   policies: PublicPoliciesInfo;
+  features: PublicFeaturesInfo;
 }
 
 export const HARD_MIN_TOPUP_LYD = 10;
@@ -48,6 +53,9 @@ export const DEFAULT_PUBLIC_SETTINGS: PublicStoreSettings = {
       'تتم كافة عمليات شحن المحفظة عبر قنوات الدفع الإلكتروني المعتمدة لضمان سلامة الأرصدة، وتخضع عمليات شراء المنتجات والخدمات الرقمية لبنود الترخيص الموضحة في صفحة كل منتج.',
     delivery_notice:
       'يتم تسليم المنتجات الرقمية الكاملة فور تأكيد الطلب من المحفظة، بينما تخضع المنتجات المركبة والمشاريع القائمة لعملية إعداد ونقل ملكية موثقة عبر الإدارة ولا تُسجل كتسليم فوري.',
+  },
+  features: {
+    reviews_enabled: false,
   },
 };
 
@@ -127,6 +135,7 @@ export function normalizePublicSettings(
   const sp = getObj('store_public');
   const pp = getObj('payments_public');
   const pol = getObj('policies_public');
+  const feat = getObj('features_public');
 
   const limits = sanitizeTopupLimits(
     pp.topup_min_lyd ?? sp.min_deposit_lyd,
@@ -169,6 +178,12 @@ export function normalizePublicSettings(
           3000
         )
       ),
+    },
+    features: {
+      reviews_enabled:
+        typeof feat.reviews_enabled === 'boolean'
+          ? feat.reviews_enabled
+          : DEFAULT_PUBLIC_SETTINGS.features.reviews_enabled,
     },
   };
 }

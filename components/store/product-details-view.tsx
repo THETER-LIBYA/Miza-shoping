@@ -168,6 +168,7 @@ export function ProductDetailsView({
     status,
     categories,
     deliveryMeta: deliveryMetaMap,
+    storeSettings,
     addToCart,
     toggleFavorite,
     isFavorite,
@@ -175,6 +176,7 @@ export function ProductDetailsView({
     setAuthModalOpen,
     showToast,
   } = useStore();
+  const reviewsEnabled = storeSettings.features.reviews_enabled;
 
   const [activeMediaIdx, setActiveMediaIdx] = useState(0);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
@@ -230,9 +232,10 @@ export function ProductDetailsView({
   }, [product.id, status.supabaseConfigured]);
 
   useEffect(() => {
+    if (!reviewsEnabled) return;
     const t = window.setTimeout(() => void loadReviews(), 0);
     return () => window.clearTimeout(t);
-  }, [loadReviews]);
+  }, [loadReviews, reviewsEnabled]);
 
   const mediaList = useMemo(() => {
     const base =
@@ -545,7 +548,7 @@ export function ProductDetailsView({
                 {/* Bottom Rating + Price Pill Row */}
                 <div className="mt-3 space-y-2">
                   {/* Rating Row (Strictly Real Data) */}
-                  {totalReviews > 0 ? (
+                  {reviewsEnabled && totalReviews > 0 ? (
                     <div className="inline-flex items-center gap-1.5 text-[11.5px] sm:text-xs font-extrabold text-[#17183F] tabular-nums">
                       <Star className="h-3.5 w-3.5 fill-[#FFBD35] text-[#FFBD35]" />
                       <span>{avgRating.toFixed(1)}</span>
@@ -971,7 +974,8 @@ export function ProductDetailsView({
           </section>
         )}
 
-        {/* 7. Customer Reviews Horizontal Card ("آراء العملاء") — EXACT match to screenshot! */}
+        {/* 7. Customer Reviews Horizontal Card ("آراء العملاء") — controlled globally from Admin */}
+        {reviewsEnabled && (
         <section className="px-3 sm:px-4 space-y-2.5">
           <div className="flex items-center justify-between px-1">
             <div className="inline-flex items-center gap-1.5">
@@ -1149,6 +1153,7 @@ export function ProductDetailsView({
             </form>
           )}
         </section>
+        )}
 
         {/* Related Products (Native Store Grid) */}
         {relatedProducts.length > 0 && (

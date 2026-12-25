@@ -664,6 +664,7 @@ export function ZarnixAdminPanel() {
               accessToken={accessToken}
               isStaffReady={isStaffReady}
               onNotify={handleNotify}
+              onSettingsChanged={() => void refreshSettings()}
             />
           )}
 

@@ -7,7 +7,8 @@ import { useStore } from '@/context/store-context';
 import { formatLYD, getDeliveryTypeMeta } from '@/lib/format';
 
 export function SearchSheet() {
-  const { searchOpen, setSearchOpen, products, categories } = useStore();
+  const { searchOpen, setSearchOpen, products, categories, storeSettings } = useStore();
+  const reviewsEnabled = storeSettings.features.reviews_enabled;
   const [query, setQuery] = useState('');
   const [deliveryFilter, setDeliveryFilter] = useState<string>('all');
   const [onlyDiscount, setOnlyDiscount] = useState(false);
@@ -39,9 +40,9 @@ export function SearchSheet() {
 
     if (sortBy === 'price_asc') return [...list].sort((a, b) => a.price_lyd - b.price_lyd);
     if (sortBy === 'price_desc') return [...list].sort((a, b) => b.price_lyd - a.price_lyd);
-    if (sortBy === 'rating') return [...list].sort((a, b) => b.rating_avg - a.rating_avg);
+    if (reviewsEnabled && sortBy === 'rating') return [...list].sort((a, b) => b.rating_avg - a.rating_avg);
     return list;
-  }, [products, categories, query, deliveryFilter, onlyDiscount, onlyBestSeller, effectiveMaxPrice, sortBy]);
+  }, [products, categories, query, deliveryFilter, onlyDiscount, onlyBestSeller, effectiveMaxPrice, sortBy, reviewsEnabled]);
 
   if (!searchOpen) return null;
 
@@ -141,14 +142,14 @@ export function SearchSheet() {
               />
             </label>
             <select
-              value={sortBy}
+              value={!reviewsEnabled && sortBy === 'rating' ? 'newest' : sortBy}
               onChange={(e) => setSortBy(e.target.value as 'newest' | 'price_asc' | 'price_desc' | 'rating')}
               className="shrink-0 rounded-full border border-[#702BE8]/15 bg-white px-3 py-1 text-xs font-bold text-[#17183F] outline-none"
             >
               <option value="newest">الأحدث</option>
               <option value="price_asc">الأقل سعراً</option>
               <option value="price_desc">الأعلى سعراً</option>
-              <option value="rating">الأعلى تقييماً</option>
+              {reviewsEnabled && <option value="rating">الأعلى تقييماً</option>}
             </select>
           </div>
         </div>
