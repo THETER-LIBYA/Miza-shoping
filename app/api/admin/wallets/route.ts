@@ -15,10 +15,17 @@ export async function GET(req: NextRequest) {
       .limit(100),
     auth.supabase
       .from('wallet_ledger')
-      .select('*, profiles(full_name, phone)')
+      .select('*, profiles!wallet_ledger_user_id_fkey(full_name, phone)')
       .order('created_at', { ascending: false })
       .limit(100),
   ]);
+
+  if (walletsRes.error || ledgerRes.error) {
+    return NextResponse.json(
+      { error: walletsRes.error?.message || ledgerRes.error?.message || 'تعذر تحميل بيانات المحافظ.' },
+      { status: 500 }
+    );
+  }
 
   return NextResponse.json({
     wallets: walletsRes.data ?? [],

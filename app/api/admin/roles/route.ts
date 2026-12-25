@@ -8,7 +8,7 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await auth.supabase
     .from('user_roles')
-    .select('id, user_id, role, created_at, profiles(full_name, phone, email, is_blocked)')
+    .select('id, user_id, role, created_at, profiles!user_roles_user_id_fkey(full_name, phone, email, is_blocked)')
     .order('created_at', { ascending: false });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

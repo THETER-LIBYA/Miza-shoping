@@ -11,7 +11,7 @@ export async function GET(req: NextRequest) {
     const [profileRes, ordersRes, ledgerRes, depositsRes, ticketsRes] = await Promise.all([
       auth.supabase
         .from('profiles')
-        .select('id, full_name, phone, email, is_blocked, created_at, wallet_accounts(balance, total_deposited, total_spent), user_roles(id, role)')
+        .select('id, full_name, phone, email, is_blocked, created_at, wallet_accounts(balance, total_deposited, total_spent), user_roles!user_roles_user_id_fkey(id, role)')
         .eq('id', userId)
         .single(),
       auth.supabase
@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams.get('q')?.trim() ?? '';
   let query = auth.supabase
     .from('profiles')
-    .select('id, full_name, phone, email, is_blocked, created_at, wallet_accounts(balance, total_deposited, total_spent), user_roles(role)')
+    .select('id, full_name, phone, email, is_blocked, created_at, wallet_accounts(balance, total_deposited, total_spent), user_roles!user_roles_user_id_fkey(role)')
     .order('created_at', { ascending: false })
     .limit(150);
 
