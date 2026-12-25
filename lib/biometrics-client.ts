@@ -230,8 +230,9 @@ export function isIosNonStandaloneBrowser(): boolean {
 
 export async function subscribeBrowserToPush(
   vapidPublicKey: string,
-  accessToken?: string | null
-): Promise<{ ok: boolean; error?: string }> {
+  accessToken?: string | null,
+  endpointPath = '/api/notifications/push/subscribe'
+): Promise<{ ok: boolean; error?: string; endpoint?: string }> {
   if (typeof window === 'undefined') {
     return { ok: false, error: 'تعذر تفعيل الإشعارات خارج المتصفح.' };
   }
@@ -302,7 +303,7 @@ export async function subscribeBrowserToPush(
       });
     }
 
-    const res = await fetch('/api/notifications/push/subscribe', {
+    const res = await fetch(endpointPath, {
       method: 'POST',
       credentials: 'include',
       headers: buildAuthHeaders(accessToken),
@@ -315,7 +316,7 @@ export async function subscribeBrowserToPush(
     if (!res.ok || !data.ok) {
       return { ok: false, error: data.error || 'تعذر حفظ اشتراك الإشعارات على الخادم.' };
     }
-    return { ok: true };
+    return { ok: true, endpoint: subscription.endpoint };
   } catch (err: unknown) {
     const errName =
       err && typeof err === 'object' && 'name' in err
@@ -360,7 +361,11 @@ export async function subscribeBrowserToPush(
   }
 }
 
-export async function unsubscribeBrowserFromPush(accessToken?: string | null): Promise<{ ok: boolean }> {
+export async function unsubscribeBrowserFromPush(
+  accessToken?: string | null,
+  endpointPath = '/api/notifications/push/subscribe',
+  options?: { skipBrowserUnsubscribe?: boolean }
+): Promise<{ ok: boolean }> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
     return { ok: true };
   }
@@ -369,8 +374,10 @@ export async function unsubscribeBrowserFromPush(accessToken?: string | null): P
     const subscription = await registration?.pushManager?.getSubscription();
     if (!subscription) return { ok: true };
     const endpoint = subscription.endpoint;
-    await subscription.unsubscribe();
-    await fetch('/api/notifications/push/subscribe', {
+    if (!options?.skipBrowserUnsubscribe) {
+      await subscription.unsubscribe();
+    }
+    await fetch(endpointPath, {
       method: 'DELETE',
       credentials: 'include',
       headers: buildAuthHeaders(accessToken),

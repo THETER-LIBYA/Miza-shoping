@@ -589,7 +589,7 @@ export function AdminNotificationsView({
   isStaffReady: boolean;
   onNotify: NotifyFn;
 }) {
-  const { status, user } = useStore();
+  const { status } = useStore();
   const [items, setItems] = useState<NotificationLog[]>([]);
   const [stats, setStats] = useState<NotificationStats>({
     totalSent: 0,
@@ -634,11 +634,27 @@ export function AdminNotificationsView({
     try {
       const reg = await navigator.serviceWorker.getRegistration();
       const sub = await reg?.pushManager?.getSubscription();
-      setDevicePushActive(Boolean(sub));
+      if (!sub?.endpoint || !isStaffReady) {
+        setDevicePushActive(false);
+        return;
+      }
+      const res = await fetch(
+        `/api/admin/push/subscribe?endpoint=${encodeURIComponent(sub.endpoint)}`,
+        {
+          credentials: 'include',
+          headers: adminHeaders(accessToken),
+        }
+      );
+      if (!res.ok) {
+        setDevicePushActive(false);
+        return;
+      }
+      const json = (await res.json().catch(() => ({}))) as { registered?: boolean };
+      setDevicePushActive(Boolean(json.registered));
     } catch {
       setDevicePushActive(false);
     }
-  }, []);
+  }, [accessToken, isStaffReady]);
 
   const load = useCallback(async () => {
     if (!isStaffReady) return;
@@ -686,12 +702,6 @@ export function AdminNotificationsView({
 
   const handleEnableDevicePush = async () => {
     setDevicePushHint(null);
-    if (!user) {
-      const msg = 'سجّل دخول حساب المدير (الهاتف أو البريد) أولاً لربط جهازك بالإشعارات الخارجية.';
-      setDevicePushHint(msg);
-      onNotify(msg, 'info');
-      return;
-    }
     if (!status.vapidPublicKey) {
       const msg = 'مفاتيح Web Push (VAPID) غير مضبوطة على الخادم بعد.';
       setDevicePushHint(msg);
@@ -700,12 +710,20 @@ export function AdminNotificationsView({
     }
     setDevicePushBusy(true);
     try {
-      const result = await subscribeBrowserToPush(status.vapidPublicKey, accessToken);
+      const result = await subscribeBrowserToPush(
+        status.vapidPublicKey,
+        accessToken,
+        '/api/admin/push/subscribe'
+      );
       await syncDevicePushState();
       if (result.ok) {
         setDevicePushHint(null);
+        setDevicePushActive(true);
         playNotificationChime();
-        onNotify('تم تفعيل الإشعارات الخارجية على هذا الجهاز بنجاح! ستصلك حتى عند إغلاق لوحة التحكم.', 'success');
+        onNotify(
+          'تم ربط هذا الجهاز بإشعارات الإدارة الخارجية بنجاح! ستصلك حتى لو سجّلت دخول بحساب عميل أو أغلقت المتصفح.',
+          'success'
+        );
         await load();
       } else {
         const msg = result.error || 'تعذر تفعيل الإشعارات الخارجية على هذا الجهاز.';
@@ -720,10 +738,12 @@ export function AdminNotificationsView({
   const handleDisableDevicePush = async () => {
     setDevicePushBusy(true);
     try {
-      await unsubscribeBrowserFromPush(accessToken);
+      await unsubscribeBrowserFromPush(accessToken, '/api/admin/push/subscribe', {
+        skipBrowserUnsubscribe: true,
+      });
       await syncDevicePushState();
       setDevicePushHint(null);
-      onNotify('تم إيقاف الإشعارات الخارجية لهذا الجهاز', 'info');
+      onNotify('تم فصل هذا الجهاز عن إشعارات الإدارة الخارجية', 'info');
       await load();
     } finally {
       setDevicePushBusy(false);

@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Loader2,
   AlertCircle,
   Bell,
   BellRing,
@@ -14,7 +15,7 @@ import {
   VolumeX,
   Wallet,
 } from 'lucide-react';
-import { playNotificationChime } from '@/lib/biometrics-client';
+import { playNotificationChime, subscribeBrowserToPush } from '@/lib/biometrics-client';
 import { formatArabicDate } from '@/lib/format';
 import { adminHeaders, type AdminTab } from './admin-types';
 
@@ -66,20 +67,25 @@ function CategoryIcon({ category }: { category: string }) {
 export function AdminBellPopover({
   accessToken,
   isStaffReady,
+  vapidPublicKey,
   onNavigate,
   onNewAlert,
+  onNotify,
 }: {
   accessToken: string | null;
   isStaffReady: boolean;
+  vapidPublicKey?: string | null;
   onNavigate: (tab: AdminTab) => void;
   onNewAlert?: (message: string) => void;
+  onNotify?: (message: string, tone?: 'success' | 'error' | 'info') => void;
 }) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<StaffNotificationItem[]>([]);
   const [liveAlerts, setLiveAlerts] = useState<LiveActionAlert[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [totalAttention, setTotalAttention] = useState(0);
-  const [staffPushDevices, setStaffPushDevices] = useState<number | null>(null);
+  const [adminDeviceRegistered, setAdminDeviceRegistered] = useState<boolean | null>(null);
+  const [activatingPush, setActivatingPush] = useState(false);
   const [muted, setMuted] = useState(false);
   const [markingAll, setMarkingAll] = useState(false);
   const [pushPerm, setPushPerm] = useState<'default' | 'granted' | 'denied' | 'unsupported'>('granted');
@@ -173,13 +179,60 @@ export function AdminBellPopover({
       setLiveAlerts(nextLive);
       setUnreadCount(nextUnread);
       setTotalAttention(nextAttention);
-      if (typeof data.staffPushDevices === 'number') {
-        setStaffPushDevices(data.staffPushDevices);
-      }
     } catch {
       // silent polling failure
     }
   }, [accessToken, isStaffReady, onNewAlert]);
+
+  const checkAdminDevicePush = useCallback(async () => {
+    if (!isStaffReady || typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = await reg?.pushManager?.getSubscription();
+      if (!sub?.endpoint) {
+        setAdminDeviceRegistered(false);
+        return;
+      }
+      const res = await fetch(
+        `/api/admin/push/subscribe?endpoint=${encodeURIComponent(sub.endpoint)}`,
+        {
+          credentials: 'include',
+          headers: adminHeaders(accessToken),
+        }
+      );
+      if (!res.ok) return;
+      const json = (await res.json().catch(() => ({}))) as { registered?: boolean };
+      setAdminDeviceRegistered(Boolean(json.registered));
+    } catch {
+      // ignore transient errors
+    }
+  }, [accessToken, isStaffReady]);
+
+  const handleQuickEnableAdminPush = async () => {
+    if (!vapidPublicKey) {
+      setOpen(false);
+      onNavigate('notifications');
+      return;
+    }
+    setActivatingPush(true);
+    try {
+      const result = await subscribeBrowserToPush(
+        vapidPublicKey,
+        accessToken,
+        '/api/admin/push/subscribe'
+      );
+      if (result.ok) {
+        setAdminDeviceRegistered(true);
+        if ('Notification' in window) setPushPerm(Notification.permission);
+        playNotificationChime();
+        onNotify?.('تم تفعيل إشعارات الإدارة الخارجية على هذا الجهاز بنجاح!', 'success');
+      } else {
+        onNotify?.(result.error || 'تعذر تفعيل إشعارات الإدارة.', 'error');
+      }
+    } finally {
+      setActivatingPush(false);
+    }
+  };
 
   useEffect(() => {
     if (!isStaffReady) {
@@ -187,7 +240,10 @@ export function AdminBellPopover({
       prevLiveIdsRef.current = null;
       return;
     }
-    const initTimer = window.setTimeout(() => void fetchMine(), 0);
+    const initTimer = window.setTimeout(() => {
+      void fetchMine();
+      void checkAdminDevicePush();
+    }, 0);
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void fetchMine();
@@ -221,7 +277,7 @@ export function AdminBellPopover({
         navigator.serviceWorker.removeEventListener('message', onSwMessage);
       }
     };
-  }, [isStaffReady, fetchMine]);
+  }, [isStaffReady, fetchMine, checkAdminDevicePush]);
 
   useEffect(() => {
     if (!open) return;
@@ -282,8 +338,8 @@ export function AdminBellPopover({
   };
 
   const needsPushSetup =
-    (pushPerm !== 'granted' && pushPerm !== 'unsupported') ||
-    (pushPerm === 'granted' && staffPushDevices === 0);
+    pushPerm !== 'unsupported' &&
+    (pushPerm !== 'granted' || adminDeviceRegistered === false);
 
   return (
     <div ref={containerRef} className="relative">
@@ -293,7 +349,10 @@ export function AdminBellPopover({
         onClick={() => {
           const next = !open;
           setOpen(next);
-          if (next) void fetchMine();
+          if (next) {
+            void fetchMine();
+            void checkAdminDevicePush();
+          }
         }}
         className={`relative flex h-9 w-9 items-center justify-center rounded-xl border bg-white transition hover:bg-slate-50 hover:text-[#702BE8] ${
           liveAlerts.length > 0
@@ -431,14 +490,20 @@ export function AdminBellPopover({
             {needsPushSetup && (
               <button
                 type="button"
-                onClick={() => {
-                  setOpen(false);
-                  onNavigate('notifications');
-                }}
-                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#702BE8] py-2 text-[10.5px] font-extrabold text-white hover:bg-[#5B21B6]"
+                disabled={activatingPush}
+                onClick={() => void handleQuickEnableAdminPush()}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#702BE8] py-2 text-[10.5px] font-extrabold text-white hover:bg-[#5B21B6] disabled:opacity-60"
               >
-                <BellRing className="h-3.5 w-3.5" />
-                <span>تفعيل إشعارات الخلفية على هذا الجهاز</span>
+                {activatingPush ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <BellRing className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {activatingPush
+                    ? 'جارٍ التفعيل...'
+                    : 'تفعيل إشعارات الإدارة الخارجية على هذا الجهاز'}
+                </span>
               </button>
             )}
             <button

@@ -27,7 +27,7 @@ export function isWebPushConfigured(): boolean {
   return Boolean(publicKey && privateKey && subject);
 }
 
-function ensureVapid(): boolean {
+export function ensureVapid(): boolean {
   const { publicKey, privateKey, subject } = getCleanVapidConfig();
   if (!publicKey || !privateKey || !subject) return false;
   const fingerprint = `${subject}|${publicKey}|${privateKey}`;
@@ -66,6 +66,7 @@ export interface PushDispatchResult {
   skipped: number;
   totalDevices: number;
   configured: boolean;
+  deliveredEndpoints?: string[];
 }
 
 const PREF_KEY_MAP: Record<string, string> = {
@@ -144,6 +145,7 @@ export async function dispatchPushToUsers(
   let sent = 0;
   let failed = 0;
   let skipped = 0;
+  const deliveredEndpoints: string[] = [];
 
   await Promise.all(
     subs.map(async (sub) => {
@@ -180,6 +182,7 @@ export async function dispatchPushToUsers(
           }
         );
         sent += 1;
+        deliveredEndpoints.push(sub.endpoint);
         await supabase
           .from('push_subscriptions')
           .update({ last_success_at: new Date().toISOString(), failure_count: 0 })
@@ -209,5 +212,6 @@ export async function dispatchPushToUsers(
     skipped,
     totalDevices: subs.length,
     configured: true,
+    deliveredEndpoints,
   };
 }

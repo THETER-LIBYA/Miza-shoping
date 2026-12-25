@@ -529,8 +529,10 @@ export function ZarnixAdminPanel() {
             <AdminBellPopover
               accessToken={accessToken}
               isStaffReady={isStaffReady}
+              vapidPublicKey={status.vapidPublicKey}
               onNavigate={navigateTo}
               onNewAlert={handleNewAlert}
+              onNotify={handleNotify}
             />
 
             <button

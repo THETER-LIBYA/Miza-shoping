@@ -4,6 +4,7 @@ import { requireStaff, writeAuditLog } from '@/lib/admin-auth';
 import { isSafeRelativeOrHttpUrl } from '@/lib/security/guards';
 import { isWebPushConfigured } from '@/lib/web-push';
 import { notifyUsers } from '@/lib/notifications-hub';
+import { dispatchPushToAdminDevices, loadAdminPushDevices } from '@/lib/admin-push';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,6 +24,7 @@ export async function GET(req: NextRequest) {
       pendingDepositsRes,
       pendingUsdtRes,
       staffPushRes,
+      adminDevices,
     ] = await Promise.all([
       auth.userId
         ? auth.supabase
@@ -69,6 +71,7 @@ export async function GET(req: NextRequest) {
             .eq('user_id', auth.userId)
             .eq('is_active', true)
         : Promise.resolve({ count: 0 }),
+      loadAdminPushDevices(auth.supabase),
     ]);
 
     if (mineRes.error) {
@@ -180,7 +183,9 @@ export async function GET(req: NextRequest) {
           pendingDeposits: pendingDepositsCount,
         },
         totalAttention,
-        staffPushDevices: staffPushRes.count ?? 0,
+        staffPushDevices:
+          (staffPushRes.count ?? 0) + adminDevices.filter((d) => d.is_active).length,
+        adminPushDevices: adminDevices.filter((d) => d.is_active).length,
         pushConfigured: isWebPushConfigured(),
       },
       { headers: { 'Cache-Control': 'no-store' } }
@@ -267,13 +272,40 @@ export async function POST(req: NextRequest) {
   let recipientIds: string[] = [];
 
   if (parsed.data.target_mode === 'self_test') {
-    if (!auth.userId) {
-      return NextResponse.json(
-        { error: 'اربط حسابك الشخصي أولاً للتحقق من وصول الإشعارات إلى جهازك.' },
-        { status: 400 }
-      );
+    const adminPush = await dispatchPushToAdminDevices(auth.supabase, {
+      title: parsed.data.title_ar.trim(),
+      body: parsed.data.body_ar.trim(),
+      category: parsed.data.category,
+      action_href: safeHref || '/admin?tab=notifications',
+      tag: `miza-admin-selftest-${Date.now()}`,
+      requireInteraction: true,
+    });
+    let userPush = { sent: 0, failed: 0, skipped: 0, totalDevices: 0, configured: adminPush.configured };
+    if (auth.userId) {
+      const userNotify = await notifyUsers(auth.supabase, [auth.userId], {
+        title: parsed.data.title_ar.trim(),
+        body: parsed.data.body_ar.trim(),
+        category: parsed.data.category,
+        actionHref: safeHref || '/admin?tab=notifications',
+        tag: `miza-admin-selftest-${Date.now()}`,
+        insertInApp: true,
+        sendPush: adminPush.sent === 0,
+        forcePush: true,
+        requireInteraction: true,
+      });
+      userPush = userNotify.push;
     }
-    recipientIds = [auth.userId];
+    return NextResponse.json({
+      ok: true,
+      count: 1,
+      push: {
+        sent: adminPush.sent + userPush.sent,
+        failed: adminPush.failed + userPush.failed,
+        skipped: adminPush.skipped + userPush.skipped,
+        totalDevices: adminPush.totalDevices + userPush.totalDevices,
+        configured: adminPush.configured || userPush.configured,
+      },
+    });
   } else if (parsed.data.target_mode === 'single') {
     if (!parsed.data.user_id) {
       return NextResponse.json({ error: 'يجب اختيار المستخدم المستهدف.' }, { status: 400 });
@@ -329,7 +361,7 @@ export async function POST(req: NextRequest) {
     tag: `miza-admin-${parsed.data.target_mode}-${Date.now()}`,
     insertInApp: true,
     sendPush: parsed.data.send_push,
-    forcePush: parsed.data.target_mode === 'self_test',
+    forcePush: false,
   });
 
   if (notifyResult.inAppError) {
@@ -339,7 +371,7 @@ export async function POST(req: NextRequest) {
   await writeAuditLog(auth.supabase, {
     actor_id: auth.userId,
     action:
-      parsed.data.target_mode === 'single' || parsed.data.target_mode === 'self_test'
+      parsed.data.target_mode === 'single'
         ? 'notification_sent'
         : 'notification_broadcast',
     target_table: 'notifications',

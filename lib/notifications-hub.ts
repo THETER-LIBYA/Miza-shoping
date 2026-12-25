@@ -6,6 +6,7 @@ import {
   type NotificationCategory,
   type PushDispatchResult,
 } from '@/lib/web-push';
+import { dispatchPushToAdminDevices } from '@/lib/admin-push';
 
 export interface UnifiedNotificationPayload {
   title: string;
@@ -129,11 +130,45 @@ export async function notifyStaff(
   roles: Array<'super_admin' | 'admin' | 'support'> = ['super_admin', 'admin']
 ): Promise<UnifiedNotifyResult> {
   const staffIds = await getActiveStaffIds(supabase, roles);
-  if (staffIds.length === 0) {
-    return { notifiedCount: 0, push: emptyPushResult() };
+  const effectiveHref = payload.actionHref ?? '/admin';
+
+  const userResult: UnifiedNotifyResult =
+    staffIds.length > 0
+      ? await notifyUsers(supabase, staffIds, {
+          ...payload,
+          actionHref: effectiveHref,
+          forcePush: true,
+          requireInteraction: payload.requireInteraction ?? true,
+        })
+      : { notifiedCount: 0, push: emptyPushResult() };
+
+  if (payload.sendPush === false) {
+    return userResult;
   }
-  return notifyUsers(supabase, staffIds, {
-    ...payload,
-    actionHref: payload.actionHref ?? '/admin',
-  });
+
+  const deliveredSet = new Set(userResult.push.deliveredEndpoints ?? []);
+  const adminDevicePush = await dispatchPushToAdminDevices(
+    supabase,
+    {
+      title: payload.title.trim().slice(0, 140),
+      body: payload.body.trim().slice(0, 600),
+      category: payload.category,
+      action_href: effectiveHref,
+      tag: payload.tag,
+      requireInteraction: payload.requireInteraction ?? true,
+    },
+    deliveredSet
+  );
+
+  return {
+    notifiedCount: userResult.notifiedCount,
+    inAppError: userResult.inAppError,
+    push: {
+      sent: userResult.push.sent + adminDevicePush.sent,
+      failed: userResult.push.failed + adminDevicePush.failed,
+      skipped: userResult.push.skipped + adminDevicePush.skipped,
+      totalDevices: userResult.push.totalDevices + adminDevicePush.totalDevices,
+      configured: userResult.push.configured || adminDevicePush.configured,
+    },
+  };
 }
