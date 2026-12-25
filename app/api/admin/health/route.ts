@@ -47,22 +47,22 @@ async function runHealthDiagnostics(req: NextRequest, activeWriteTest: boolean) 
 
   // 1. Database tables & query latency check
   const dbStart = Date.now();
-  const coreTables = [
-    'profiles',
-    'products',
-    'orders',
-    'wallet_accounts',
-    'notifications',
-    'push_subscriptions',
-    'security_events',
-    'webauthn_credentials',
-    'app_settings',
-    'admin_audit_logs',
-  ] as const;
+  const coreTables: ReadonlyArray<{ table: string; pk: string }> = [
+    { table: 'profiles', pk: 'id' },
+    { table: 'products', pk: 'id' },
+    { table: 'orders', pk: 'id' },
+    { table: 'wallet_accounts', pk: 'id' },
+    { table: 'notifications', pk: 'id' },
+    { table: 'push_subscriptions', pk: 'id' },
+    { table: 'security_events', pk: 'id' },
+    { table: 'webauthn_credentials', pk: 'id' },
+    { table: 'app_settings', pk: 'key' },
+    { table: 'admin_audit_logs', pk: 'id' },
+  ];
 
   const tableResults = await Promise.all(
-    coreTables.map(async (tbl) => {
-      const res = await supabase.from(tbl).select('id', { count: 'exact', head: true });
+    coreTables.map(async ({ table: tbl, pk }) => {
+      const res = await supabase.from(tbl).select(pk, { count: 'exact', head: true });
       return {
         table: tbl,
         ok: !res.error,
