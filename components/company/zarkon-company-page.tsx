@@ -94,7 +94,8 @@ export function ZarkonCompanyPage({
           {/* Zone 1: Single-line Wordmark */}
           <Link
             href="/zarkon"
-            className="text-xl font-black tracking-tight text-[#17183F] whitespace-nowrap shrink-0"
+            className="max-w-[58vw] truncate text-base font-black tracking-tight text-[#17183F] whitespace-nowrap shrink-0 sm:max-w-none sm:text-xl"
+            title={content.brandEn}
           >
             {content.brandEn}
           </Link>

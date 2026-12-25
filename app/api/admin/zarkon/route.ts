@@ -1,3 +1,4 @@
+import { revalidatePath } from 'next/cache';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireStaff, writeAuditLog } from '@/lib/admin-auth';
@@ -101,6 +102,8 @@ export async function PUT(req: NextRequest) {
     target_id: ZARKON_PAGE_SETTING_KEY,
     after_state: { nameAr: normalized.nameAr, servicesCount: normalized.services.length },
   });
+
+  revalidatePath('/zarkon');
 
   return NextResponse.json({ ok: true, content: normalized });
 }

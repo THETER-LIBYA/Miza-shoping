@@ -23,7 +23,7 @@ export async function GET() {
   }
 
   try {
-    const reader = supabase ?? adminSupabase!;
+    const reader = adminSupabase ?? supabase!;
     const [publicRes, deliveryConfig] = await Promise.all([
       reader.from('app_settings').select('key, value').in('key', [...PUBLIC_KEYS]),
       adminSupabase ? loadProductDeliveryConfigMap(adminSupabase) : Promise.resolve({}),

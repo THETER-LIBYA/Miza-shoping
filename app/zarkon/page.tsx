@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 async function fetchContent() {
-  const reader = getSupabasePublicServerClient() ?? getSupabaseAdminClient();
+  const reader = getSupabaseAdminClient() ?? getSupabasePublicServerClient();
   return loadZarkonPageContent(reader);
 }
 
