@@ -147,8 +147,8 @@ export async function GET(req: NextRequest) {
   const totalCampaigns: Record<string, number> = {};
 
   let totalPageviews = 0;
-  let totalVisitors = 0;
-  let returningVisitors = 0;
+  const uniqueVisitorSet = new Set<string>();
+  const returningVisitorSet = new Set<string>();
   let todayPageviews = 0;
   let todayVisitors = 0;
   let trackedDaysInRange = 0;
@@ -167,8 +167,8 @@ export async function GET(req: NextRequest) {
     const bucket = normalizeDailyBucket(dateStr, rawBucket);
     const visitors = bucket.unique_hashes.length;
     totalPageviews += bucket.pageviews;
-    totalVisitors += visitors;
-    returningVisitors += bucket.returning_hashes.length;
+    for (const h of bucket.unique_hashes) uniqueVisitorSet.add(h);
+    for (const h of bucket.returning_hashes) returningVisitorSet.add(h);
 
     if (dateStr === todayKey) {
       todayPageviews = bucket.pageviews;
@@ -191,14 +191,18 @@ export async function GET(req: NextRequest) {
     mergeMap(totalCampaigns, bucket.campaigns);
   }
 
+  const totalVisitors = uniqueVisitorSet.size;
+  const returningVisitors = returningVisitorSet.size;
+
   // Previous period for real comparison deltas
   let prevPageviews = 0;
-  let prevVisitors = 0;
+  const prevVisitorSet = new Set<string>();
   for (const dateStr of prevDateKeys) {
     const bucket = normalizeDailyBucket(dateStr, byKey.get(dailyAnalyticsKey(dateStr)));
     prevPageviews += bucket.pageviews;
-    prevVisitors += bucket.unique_hashes.length;
+    for (const h of bucket.unique_hashes) prevVisitorSet.add(h);
   }
+  const prevVisitors = prevVisitorSet.size;
 
   // Real Orders & Conversion Funnel within period
   const validPeriodOrders = (ordersRes.data ?? []).filter(
@@ -245,13 +249,14 @@ export async function GET(req: NextRequest) {
     .sort((a, b) => b.views - a.views)
     .slice(0, 10);
 
-  // Real Funnel Steps
+  // Real Funnel Steps (all percentages computed consistently against total pageviews or visitors)
   const productViewsCount = Object.entries(totalPaths)
     .filter(([path]) => path.startsWith('/products/') || path === '/tab/categories')
     .reduce((s, [, c]) => s + c, 0);
   const cartViewsCount = totalPaths['/tab/cart'] ?? 0;
 
-  const funnelBase = Math.max(totalVisitors, totalPageviews > 0 ? 1 : 0);
+  const viewsBase = Math.max(totalPageviews, 1);
+  const visitorsBase = Math.max(totalVisitors, 1);
   const funnel = [
     {
       step: 'visitors',
@@ -261,21 +266,21 @@ export async function GET(req: NextRequest) {
     },
     {
       step: 'browse',
-      label: 'استعراض المنتجات والأقسام',
+      label: 'مشاهدات المنتجات والأقسام',
       count: productViewsCount,
-      pct: funnelBase > 0 ? Math.min(100, Math.round((productViewsCount / Math.max(totalPageviews, 1)) * 100)) : 0,
+      pct: totalPageviews > 0 ? Math.min(100, Math.round((productViewsCount / viewsBase) * 100)) : 0,
     },
     {
       step: 'cart',
-      label: 'زيارات السلة والدفع',
+      label: 'مشاهدات السلة والدفع',
       count: cartViewsCount,
-      pct: funnelBase > 0 ? Math.min(100, Math.round((cartViewsCount / funnelBase) * 100)) : 0,
+      pct: totalPageviews > 0 ? Math.min(100, Math.round((cartViewsCount / viewsBase) * 100)) : 0,
     },
     {
       step: 'orders',
       label: 'الطلبات المؤكدة',
       count: periodOrdersCount,
-      pct: funnelBase > 0 ? Math.min(100, Number(((periodOrdersCount / funnelBase) * 100).toFixed(1))) : 0,
+      pct: totalVisitors > 0 ? Math.min(100, Number(((periodOrdersCount / visitorsBase) * 100).toFixed(1))) : 0,
     },
   ];
 
@@ -349,4 +354,23 @@ export async function GET(req: NextRequest) {
     },
     { headers: { 'Cache-Control': 'no-store, max-age=0' } }
   );
+}
+
+export async function DELETE(req: NextRequest) {
+  const auth = await requireStaff(req, ['super_admin', 'admin']);
+  if (auth instanceof NextResponse) return auth;
+
+  const [delPresence, delDaily] = await Promise.all([
+    auth.supabase.from('app_settings').delete().eq('key', ANALYTICS_PRESENCE_KEY),
+    auth.supabase.from('app_settings').delete().like('key', 'analytics_daily_%'),
+  ]);
+
+  if (delPresence.error || delDaily.error) {
+    return NextResponse.json(
+      { error: delPresence.error?.message || delDaily.error?.message || 'تعذر تصفير البيانات' },
+      { status: 500 }
+    );
+  }
+
+  return NextResponse.json({ ok: true, resetAt: new Date().toISOString() });
 }

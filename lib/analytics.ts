@@ -93,8 +93,8 @@ export function dailyAnalyticsKey(dateStr: string): string {
 }
 
 export function isBotUserAgent(ua: string): boolean {
-  if (!ua) return true;
-  return /bot|crawler|spider|slurp|headless|lighthouse|pingdom|uptime|curl|wget|python-requests|go-http-client|facebookexternalhit|whatsapp|telegrambot/i.test(
+  if (!ua || ua.length < 20) return true;
+  return /bot|crawler|spider|slurp|headless|lighthouse|pingdom|uptime|curl|wget|python-requests|go-http-client|node-fetch|axios|undici|postman|puppeteer|playwright|selenium|phantomjs|prerender|vercel|screenshot|gtmetrix|pagespeed|facebookexternalhit|meta-externalagent|whatsapp|telegrambot|twitterbot|linkedinbot|slackbot|discordbot|snapchat|bytespider|semrush|ahrefs|mj12bot|yandex|baiduspider|duckduckbot|applebot|bingpreview|gptbot|claudebot|anthropic|petalbot|dotbot|screaming\s*frog|google-inspectiontool|storebot/i.test(
     ua
   );
 }
@@ -203,11 +203,12 @@ export function detectClientProfile(ua: string): {
   return { device, os, browser };
 }
 
-export function anonymizeVisitorHash(rawSid: string, dateStr: string): string {
+export function anonymizeVisitorHash(rawSid: string, dateStr?: string): string {
   const salt = process.env.ADMIN_GATE_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || 'miza-zarkon-analytics';
+  const scope = dateStr ? `${dateStr}:` : 'miza-vid:';
   return crypto
     .createHash('sha256')
-    .update(`${dateStr}:${salt}:${rawSid}`)
+    .update(`${scope}${salt}:${rawSid}`)
     .digest('hex')
     .slice(0, 16);
 }

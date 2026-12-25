@@ -78,6 +78,20 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  // Skip owner/admin excluded browser and browser prefetch/preview requests
+  if (req.cookies.get('miza_ignore_analytics')?.value === '1') {
+    return new NextResponse(null, { status: 204 });
+  }
+  const purpose = (
+    req.headers.get('sec-purpose') ||
+    req.headers.get('purpose') ||
+    req.headers.get('x-purpose') ||
+    ''
+  ).toLowerCase();
+  if (purpose.includes('prefetch') || purpose.includes('preview')) {
+    return new NextResponse(null, { status: 204 });
+  }
+
   const ua = req.headers.get('user-agent') ?? '';
   if (isBotUserAgent(ua)) {
     return new NextResponse(null, { status: 204 });
@@ -91,7 +105,7 @@ export async function POST(req: NextRequest) {
   const now = new Date();
   const nowMs = now.getTime();
   const dateStr = todayIsoDate(now);
-  const visitorHash = anonymizeVisitorHash(parsed.data.sid, dateStr);
+  const visitorHash = anonymizeVisitorHash(parsed.data.sid);
 
   if (!allowHit(visitorHash, parsed.data.heartbeat)) {
     return new NextResponse(null, { status: 204 });

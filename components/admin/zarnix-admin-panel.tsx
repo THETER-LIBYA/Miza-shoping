@@ -146,6 +146,19 @@ export function ZarnixAdminPanel() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!gateUnlocked || typeof window === 'undefined') return;
+    try {
+      // Only auto-enable if the admin hasn't explicitly opted out before
+      if (window.localStorage.getItem('miza_ignore_analytics') === null) {
+        window.localStorage.setItem('miza_ignore_analytics', '1');
+        document.cookie = 'miza_ignore_analytics=1; path=/; max-age=31536000; SameSite=Lax';
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
+  }, [gateUnlocked]);
+
   const loadOverview = useCallback(async (rangeDays: number) => {
     if (!status.supabaseConfigured || !gateUnlocked) {
       setOverview(null);

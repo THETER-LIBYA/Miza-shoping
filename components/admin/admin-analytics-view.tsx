@@ -17,8 +17,10 @@ import {
   Package,
   RefreshCw,
   Search,
+  ShieldCheck,
   ShoppingBag,
   Smartphone,
+  Trash2,
   TrendingUp,
   Users,
   Wallet,
@@ -40,7 +42,7 @@ import {
 } from 'recharts';
 import { formatLYD } from '@/lib/format';
 import { adminHeaders, downloadCsv, type NotifyFn } from './admin-types';
-import { AdminPageHeader, EmptyState, StatCard } from './admin-ui';
+import { AdminPageHeader, ConfirmModal, EmptyState, StatCard } from './admin-ui';
 
 interface NamedCount {
   key: string;
@@ -158,6 +160,56 @@ export function AdminAnalyticsView({
   const [loading, setLoading] = useState(false);
   const [probing, setProbing] = useState(false);
   const [probeResult, setProbeResult] = useState<TrackingProbeResult | null>(null);
+  const [excludeSelf, setExcludeSelf] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      return window.localStorage.getItem('miza_ignore_analytics') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetting, setResetting] = useState(false);
+
+  const toggleExcludeSelf = () => {
+    const next = !excludeSelf;
+    setExcludeSelf(next);
+    try {
+      window.localStorage.setItem('miza_ignore_analytics', next ? '1' : '0');
+      document.cookie = next
+        ? 'miza_ignore_analytics=1; path=/; max-age=31536000; SameSite=Lax'
+        : 'miza_ignore_analytics=0; path=/; max-age=31536000; SameSite=Lax';
+    } catch {
+      // Ignore storage errors
+    }
+    onNotify(
+      next
+        ? 'تم استبعاد هذا الجهاز من إحصائيات الزوار.'
+        : 'تم تفعيل حساب زيارات هذا الجهاز مؤقتاً.',
+      'success'
+    );
+  };
+
+  const handleResetAnalytics = async () => {
+    setResetting(true);
+    try {
+      const res = await fetch('/api/admin/analytics', {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: adminHeaders(accessToken),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        onNotify(json.error || 'تعذر تصفير الإحصائيات', 'error');
+        return;
+      }
+      setResetOpen(false);
+      onNotify('تم تصفير سجل الزوار والتحليلات بالكامل لبدء قياس نظيف.', 'success');
+      await loadAnalytics(days);
+    } finally {
+      setResetting(false);
+    }
+  };
 
   const loadAnalytics = useCallback(
     async (rangeDays: number, silent = false) => {
@@ -276,6 +328,18 @@ export function AdminAnalyticsView({
             </div>
             <button
               type="button"
+              onClick={toggleExcludeSelf}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold whitespace-nowrap transition ${
+                excludeSelf
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                  : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>{excludeSelf ? 'استبعاد جهازي: مفعّل' : 'استبعاد جهازي: متوقف'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => void handleProbeTracking()}
               disabled={probing}
               className="inline-flex items-center gap-1.5 rounded-xl border border-[#702BE8]/25 bg-[#F3EDFF] px-3 py-2 text-xs font-bold text-[#5B21B6] hover:bg-[#EAE0FF] disabled:opacity-60 whitespace-nowrap"
@@ -291,6 +355,15 @@ export function AdminAnalyticsView({
             >
               <Download className="h-3.5 w-3.5" />
               <span>CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setResetOpen(true)}
+              disabled={resetting}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50 whitespace-nowrap"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>تصفير</span>
             </button>
             <button
               type="button"
@@ -832,6 +905,16 @@ export function AdminAnalyticsView({
           )}
         </div>
       </div>
+
+      <ConfirmModal
+        open={resetOpen}
+        title="تصفير سجل الزوار والتحليلات؟"
+        description="سيتم حذف جميع بيانات المشاهدات والزوار والجلسات القديمة (بما فيها زيارات التجربة والمنتجات المحذوفة) لبدء قياس نظيف وحقيقي من الصفر."
+        confirmLabel="نعم، تصفير الإحصائيات"
+        loading={resetting}
+        onConfirm={() => void handleResetAnalytics()}
+        onCancel={() => setResetOpen(false)}
+      />
     </div>
   );
 }

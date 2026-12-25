@@ -4,32 +4,67 @@ import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { useStore } from '@/context/store-context';
 
-function getOrCreateSessionState(): { sid: string; isReturning: boolean } {
-  const sessionKey = 'miza_vs_id';
-  const returningKey = 'miza_v_seen';
-  let isReturning = false;
+const VISITOR_ID_KEY = 'miza_vid';
+const FIRST_DAY_KEY = 'miza_v_first_day';
+export const IGNORE_ANALYTICS_KEY = 'miza_ignore_analytics';
 
+function todayLibyaDate(): string {
   try {
-    const existingSession = window.sessionStorage.getItem(sessionKey);
-    const seenBefore = window.localStorage.getItem(returningKey) === '1';
-    if (!existingSession) {
-      isReturning = seenBefore;
-      window.localStorage.setItem(returningKey, '1');
-      window.sessionStorage.setItem('miza_vs_ret', isReturning ? '1' : '0');
-    } else {
-      isReturning = window.sessionStorage.getItem('miza_vs_ret') === '1';
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Tripoli',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const d = parts.find((p) => p.type === 'day')?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {
+    // Fallback to UTC+2
+  }
+  return new Date(Date.now() + 2 * 3600_000).toISOString().slice(0, 10);
+}
+
+function shouldSkipAnalytics(): boolean {
+  try {
+    if (navigator.webdriver) return true;
+    const host = window.location.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host.startsWith('ais-dev-') ||
+      host.startsWith('ais-pre-')
+    ) {
+      return true;
+    }
+    if (window.localStorage.getItem(IGNORE_ANALYTICS_KEY) === '1') return true;
+    if (document.cookie.includes('miza_ignore_analytics=1')) return true;
+  } catch {
+    // Ignore storage access errors
+  }
+  return false;
+}
+
+function getOrCreateVisitorState(): { sid: string; isReturning: boolean } {
+  const today = todayLibyaDate();
+  try {
+    let sid = window.localStorage.getItem(VISITOR_ID_KEY);
+    if (!sid || sid.length < 10) {
+      sid =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID().replace(/-/g, '')
+          : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+      window.localStorage.setItem(VISITOR_ID_KEY, sid);
     }
 
-    if (existingSession && existingSession.length >= 10) {
-      return { sid: existingSession, isReturning };
+    let firstDay = window.localStorage.getItem(FIRST_DAY_KEY);
+    if (!firstDay) {
+      firstDay = today;
+      window.localStorage.setItem(FIRST_DAY_KEY, firstDay);
     }
 
-    const random =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID().replace(/-/g, '')
-        : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
-    window.sessionStorage.setItem(sessionKey, random);
-    return { sid: random, isReturning };
+    return { sid, isReturning: firstDay !== today };
   } catch {
     return {
       sid: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`,
@@ -51,9 +86,10 @@ export function StoreAnalyticsTracker() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (!pathname || pathname.startsWith('/admin') || pathname.startsWith('/offline')) return;
+    if (shouldSkipAnalytics()) return;
 
     if (!sidRef.current) {
-      const state = getOrCreateSessionState();
+      const state = getOrCreateVisitorState();
       sidRef.current = state.sid;
       returningRef.current = state.isReturning;
     }
@@ -65,6 +101,7 @@ export function StoreAnalyticsTracker() {
 
     const sendEvent = (heartbeat: boolean) => {
       if (document.visibilityState === 'hidden') return;
+      if (shouldSkipAnalytics()) return;
       const body = JSON.stringify({
         path: virtualPath,
         sid: sidRef.current,
