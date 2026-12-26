@@ -66,7 +66,7 @@ export async function POST(req: NextRequest) {
 
   const { data: itemRow, error: itemErr } = await auth.supabase
     .from('order_items')
-    .select('id, order_id, title_snapshot')
+    .select('id, order_id, title_snapshot, delivery_type')
     .eq('id', order_item_id)
     .eq('order_id', order_id)
     .maybeSingle();
@@ -79,7 +79,10 @@ export async function POST(req: NextRequest) {
     loadOrderOnboardingMaps(auth.supabase, [order_id]),
     loadOrderChoiceMaps(auth.supabase, [order_id]),
   ]);
-  if (choiceByOrder[order_id]?.[order_item_id]?.choice === 'download_only') {
+  if (
+    itemRow.delivery_type !== 'existing_live_project' &&
+    choiceByOrder[order_id]?.[order_item_id]?.choice === 'download_only'
+  ) {
     return NextResponse.json(
       { error: 'هذا الطلب بصيغة تحميل ملفات فقط ولا يتطلب إرسال بيانات تجهيز.' },
       { status: 400 }

@@ -242,18 +242,39 @@ export function ProductDetailsView({
   }, [loadReviews, reviewsEnabled]);
 
   const mediaList = useMemo(() => {
-    const base =
-      product.media.length > 0
-        ? product.media
-        : [
-            {
-              id: 'default',
-              media_type: 'image' as const,
-              url: product.thumbnail_url,
-              caption_ar: product.title_ar,
-            },
-          ];
-    return base.filter((m) => Boolean(m.url && m.url.trim()));
+    const thumb = product.thumbnail_url?.trim() || '';
+    const hasCustomThumb = Boolean(thumb && thumb !== '/images/miza-store.jpg');
+    const list: typeof product.media = [];
+    const seen = new Set<string>();
+
+    if (thumb) {
+      list.push({
+        id: 'primary-thumb',
+        media_type: 'image' as const,
+        url: thumb,
+        caption_ar: product.title_ar,
+      });
+      seen.add(thumb);
+    }
+
+    for (const m of product.media) {
+      const url = m.url?.trim() || '';
+      if (!url) continue;
+      if (hasCustomThumb && url === '/images/miza-store.jpg') continue;
+      if (seen.has(url)) continue;
+      seen.add(url);
+      list.push(m);
+    }
+
+    if (list.length === 0) {
+      list.push({
+        id: 'default',
+        media_type: 'image' as const,
+        url: '/images/miza-store.jpg',
+        caption_ar: product.title_ar,
+      });
+    }
+    return list;
   }, [product.media, product.thumbnail_url, product.title_ar]);
 
   const imageOnlySlides = useMemo(
@@ -360,6 +381,9 @@ export function ProductDetailsView({
   const requiresOnboarding = choiceMeta.allowSetupChoice
     ? selectedChoice === 'full_setup'
     : resolveRequiresBuyerSubmission(product, deliveryMetaMap);
+  const isDownloadOnlyActive =
+    product.delivery_type === 'full_source_package' &&
+    (!choiceMeta.allowSetupChoice || selectedChoice === 'download_only');
   const isSoldOut = product.is_unique_asset && product.is_sold;
 
   const descriptionBlocks = useMemo(
@@ -458,87 +482,85 @@ export function ProductDetailsView({
       </header>
 
       <main className="mx-auto max-w-4xl space-y-3.5 pb-6">
-        {/* 2. Exact Original Luminous Hero Banner (Full-bleed on mobile, rounded on desktop) */}
-        <section className="px-0 sm:px-4 sm:pt-3">
-          <div className="relative overflow-hidden rounded-b-[28px] sm:rounded-[28px] border-b sm:border border-white/85 shadow-[0_18px_40px_-18px_rgba(79,32,199,0.34)] min-h-[268px] sm:min-h-[310px] bg-gradient-to-br from-[#EDE8FD] via-[#DFE8FF] to-[#D4E4FF]">
-            {/* Hero Visual Backdrop */}
-            {activeMedia?.media_type === 'video' ? (
-              isDirectVideoFile(activeMedia.url) ? (
-                <video
-                  src={activeMedia.url}
-                  controls
-                  playsInline
-                  className="absolute inset-0 h-full w-full object-cover bg-[#17183F]"
-                />
-              ) : (
-                <ResilientImage
-                  src={product.thumbnail_url}
-                  alt={activeMedia.caption_ar || product.title_ar}
-                  className="absolute inset-0 h-full w-full object-cover object-left"
-                />
-              )
-            ) : (
-              <ResilientImage
-                src={activeMedia?.url || product.thumbnail_url}
-                alt={activeMedia?.caption_ar || product.title_ar}
-                onClick={() => openLightboxForUrl(activeMedia?.url || product.thumbnail_url)}
-                className="absolute inset-0 h-full w-full object-cover object-left cursor-zoom-in"
-              />
-            )}
+        {/* 2. Unobstructed Product Hero Showcase (Split Media + Identity & Price) */}
+        <section className="px-3 sm:px-4 pt-3">
+          <div className="z-glass-card overflow-hidden rounded-[26px] sm:rounded-[30px] border border-white/85 shadow-[0_18px_40px_-18px_rgba(79,32,199,0.28)]">
+            <div className="grid grid-cols-1 md:grid-cols-12 items-stretch">
+              {/* Clean Unobstructed Product Media Frame */}
+              <div className="relative md:col-span-6 order-1 md:order-2 aspect-[16/10] md:aspect-auto md:min-h-[320px] bg-gradient-to-br from-[#EDE8FD] via-[#DFE8FF] to-[#D4E4FF] overflow-hidden">
+                {activeMedia?.media_type === 'video' ? (
+                  isDirectVideoFile(activeMedia.url) ? (
+                    <video
+                      src={activeMedia.url}
+                      controls
+                      playsInline
+                      className="h-full w-full object-cover bg-[#17183F]"
+                    />
+                  ) : (
+                    <ResilientImage
+                      src={product.thumbnail_url || mediaList[0]?.url || ''}
+                      alt={activeMedia.caption_ar || product.title_ar}
+                      className="h-full w-full object-cover"
+                    />
+                  )
+                ) : (
+                  <ResilientImage
+                    src={activeMedia?.url || product.thumbnail_url}
+                    alt={activeMedia?.caption_ar || product.title_ar}
+                    onClick={() => openLightboxForUrl(activeMedia?.url || product.thumbnail_url)}
+                    className="h-full w-full object-cover cursor-zoom-in transition duration-300 hover:scale-[1.015]"
+                  />
+                )}
 
-            {/* Balanced right-side frosted scrim keeping Arabic copy crisp & left artwork vivid */}
-            {!(activeMedia?.media_type === 'video' && isDirectVideoFile(activeMedia.url)) && (
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-l from-[#F8F5FE]/95 via-[#F3EEFD]/80 via-44% to-transparent to-76%" />
-            )}
+                {activeMedia?.media_type === 'video' && !isDirectVideoFile(activeMedia.url) ? (
+                  safeVideoPreview || isSafeHttpUrl(activeMedia.url) ? (
+                    <a
+                      href={isSafeHttpUrl(activeMedia.url) ? activeMedia.url : safeVideoPreview!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="absolute bottom-3 left-3 z-20 inline-flex items-center gap-1.5 rounded-full bg-[#17183F]/82 px-3.5 py-2 text-[11px] font-extrabold text-white backdrop-blur-md shadow-md transition active:scale-95"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current text-[#FFBD35]" />
+                      <span>مشاهدة المعاينة</span>
+                    </a>
+                  ) : null
+                ) : activeMedia?.media_type !== 'video' ? (
+                  <button
+                    type="button"
+                    aria-label="تكبير الصورة"
+                    onClick={() => openLightboxForUrl(activeMedia?.url || product.thumbnail_url)}
+                    className="absolute bottom-3 left-3 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-[#17183F]/60 text-white backdrop-blur-md shadow-md transition hover:bg-[#17183F]/80 active:scale-95"
+                  >
+                    <Maximize2 className="h-4 w-4" />
+                  </button>
+                ) : null}
+              </div>
 
-            {/* Subtle bottom-left zoom button (or play link for external video) */}
-            {activeMedia?.media_type === 'video' && !isDirectVideoFile(activeMedia.url) ? (
-              safeVideoPreview || isSafeHttpUrl(activeMedia.url) ? (
-                <a
-                  href={isSafeHttpUrl(activeMedia.url) ? activeMedia.url : safeVideoPreview!}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="absolute bottom-3 left-3 z-20 inline-flex items-center gap-1.5 rounded-full bg-[#17183F]/78 px-3.5 py-2 text-[11px] font-extrabold text-white backdrop-blur-md shadow-md transition active:scale-95"
-                >
-                  <Play className="h-3.5 w-3.5 fill-current text-[#FFBD35]" />
-                  <span>مشاهدة المعاينة</span>
-                </a>
-              ) : null
-            ) : activeMedia?.media_type !== 'video' ? (
-              <button
-                type="button"
-                aria-label="تكبير الصورة"
-                onClick={() => openLightboxForUrl(activeMedia?.url || product.thumbnail_url)}
-                className="absolute bottom-3 left-3 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-[#17183F]/45 text-white backdrop-blur-sm transition hover:bg-[#17183F]/70 active:scale-95"
-              >
-                <Maximize2 className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-
-            {/* Right-aligned Product Identity, Rating & Price Pill (exact screenshot placement!) */}
-            {!(activeMedia?.media_type === 'video' && isDirectVideoFile(activeMedia.url)) && (
-              <div className="relative z-10 flex min-h-[268px] sm:min-h-[310px] flex-col justify-between px-4 py-4 sm:p-7 max-w-[66%] sm:max-w-[54%] mr-0">
-                <div className="space-y-2">
-                  {/* Top Badge Pill */}
+              {/* Product Identity, Highlights & Price Column */}
+              <div className="md:col-span-6 order-2 md:order-1 flex flex-col justify-between gap-4 p-4 sm:p-6 bg-white/75">
+                <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {isSoldOut ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[#17183F]/90 px-3 py-1 text-[10.5px] font-extrabold text-white shadow-md">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#17183F] px-3 py-1 text-[10.5px] font-extrabold text-white shadow-sm">
                         تم البيع
                       </span>
                     ) : product.badge_label_ar ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-l from-[#6F2BE8] to-[#984DFF] px-3 py-1 text-[10.5px] font-extrabold text-white shadow-md shadow-[#702BE8]/35">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-l from-[#6F2BE8] to-[#984DFF] px-3 py-1 text-[10.5px] font-extrabold text-white shadow-sm shadow-[#702BE8]/25">
                         <Zap className="h-3 w-3 fill-[#FFBD35] text-[#FFBD35]" />
                         <span>{product.badge_label_ar}</span>
                       </span>
                     ) : categoryName ? (
-                      <span className="inline-flex items-center rounded-full bg-gradient-to-l from-[#6F2BE8] to-[#984DFF] px-3 py-1 text-[10.5px] font-extrabold text-white shadow-md shadow-[#702BE8]/30">
+                      <span className="inline-flex items-center rounded-full bg-gradient-to-l from-[#6F2BE8] to-[#984DFF] px-3 py-1 text-[10.5px] font-extrabold text-white shadow-sm shadow-[#702BE8]/20">
                         {categoryName}
                       </span>
                     ) : null}
+
+                    <span className="inline-flex items-center rounded-full bg-[#EFEAFE] px-2.5 py-1 text-[10.5px] font-extrabold text-[#4F20C7]">
+                      {deliveryMeta.short_ar}
+                    </span>
                   </div>
 
-                  {/* Balanced Title */}
-                  <h1 className="text-[22px] sm:text-[31px] font-black leading-[1.18] tracking-tight text-[#17183F] drop-shadow-[0_1px_0_rgba(255,255,255,0.75)]">
+                  <h1 className="text-[22px] sm:text-[28px] font-black leading-[1.2] tracking-tight text-[#17183F] text-balance">
                     {showSplitTitle ? (
                       <>
                         <span>{titleWords[0]} </span>
@@ -549,49 +571,50 @@ export function ProductDetailsView({
                     )}
                   </h1>
 
-                  {/* Subtitle */}
                   {product.subtitle_ar && (
-                    <p className="text-[13px] sm:text-[16px] font-extrabold leading-snug text-[#17183F]">
+                    <p className="text-[13px] sm:text-[15px] font-extrabold leading-snug text-[#17183F]">
                       {product.subtitle_ar}
                     </p>
                   )}
 
-                  {/* Short Description */}
                   {product.short_description_ar && (
-                    <p className="text-[11px] sm:text-[12.5px] font-semibold leading-[1.6] text-[#4B4B6F] line-clamp-2">
+                    <p className="text-[12px] sm:text-[12.5px] font-semibold leading-[1.7] text-[#4B4B6F] line-clamp-3">
                       {product.short_description_ar}
                     </p>
                   )}
                 </div>
 
-                {/* Bottom Rating + Price Pill Row */}
-                <div className="mt-3 space-y-2">
-                  {/* Rating Row (Strictly Real Data) */}
-                  {reviewsEnabled && totalReviews > 0 ? (
-                    <div className="inline-flex items-center gap-1.5 text-[11.5px] sm:text-xs font-extrabold text-[#17183F] tabular-nums">
-                      <Star className="h-3.5 w-3.5 fill-[#FFBD35] text-[#FFBD35]" />
-                      <span>{avgRating.toFixed(1)}</span>
-                      <span className="font-semibold text-[#5E5E82]">({totalReviews} تقييم)</span>
-                    </div>
-                  ) : (
-                    <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#5B24DC]">
+                <div className="space-y-2.5 border-t border-[#702BE8]/10 pt-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    {reviewsEnabled && totalReviews > 0 && (
+                      <div className="inline-flex items-center gap-1.5 text-[11.5px] sm:text-xs font-extrabold text-[#17183F] tabular-nums">
+                        <Star className="h-3.5 w-3.5 fill-[#FFBD35] text-[#FFBD35]" />
+                        <span>{avgRating.toFixed(1)}</span>
+                        <span className="font-semibold text-[#5E5E82]">({totalReviews} تقييم)</span>
+                      </div>
+                    )}
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#5B24DC]">
                       <Clock className="h-3.5 w-3.5 shrink-0" />
                       <span>{deliveryDuration}</span>
                     </div>
-                  )}
+                  </div>
 
-                  {/* Signature Purple Price Pill + Strikethrough + Gold Discount Badge */}
-                  <div className="flex flex-wrap items-center gap-2 tabular-nums">
-                    <div className="relative inline-flex flex-col items-center">
-                      <span className="inline-flex items-center justify-center rounded-full bg-gradient-to-l from-[#6F2BE8] to-[#944BF8] px-4 sm:px-5 py-1.5 text-[17px] sm:text-[21px] font-black leading-none text-white shadow-[0_10px_22px_-6px_rgba(112,43,232,0.58)] whitespace-nowrap">
-                        {formatLYD(displayPriceLyd)}
+                  <div className="flex flex-wrap items-center gap-2.5 tabular-nums">
+                    <span className="inline-flex items-center justify-center rounded-full bg-gradient-to-l from-[#6F2BE8] to-[#944BF8] px-5 py-2 text-[18px] sm:text-[21px] font-black leading-none text-white shadow-[0_10px_22px_-6px_rgba(112,43,232,0.52)] whitespace-nowrap">
+                      {formatLYD(displayPriceLyd)}
+                    </span>
+
+                    {discount > 0 && effectiveSetupFee === 0 && (
+                      <span className="rounded-full bg-gradient-to-l from-[#F59E0B] to-[#FFCA45] px-2.5 py-1 text-[10.5px] font-black text-[#17183F] shadow-sm whitespace-nowrap">
+                        خصم {discount}%
                       </span>
-                      {discount > 0 && effectiveSetupFee === 0 && (
-                        <span className="-mt-1.5 rounded-full bg-gradient-to-l from-[#F59E0B] to-[#FFCA45] px-2.5 py-0.5 text-[10px] font-black text-[#17183F] shadow-sm whitespace-nowrap">
-                          خصم {discount}%
-                        </span>
-                      )}
-                    </div>
+                    )}
+
+                    {effectiveSetupFee > 0 && (
+                      <span className="rounded-full bg-[#EFEAFE] px-2.5 py-1 text-[10.5px] font-extrabold text-[#4F20C7] whitespace-nowrap">
+                        يشمل التركيب (+{formatLYD(effectiveSetupFee)})
+                      </span>
+                    )}
 
                     {product.original_price_lyd &&
                       product.original_price_lyd > product.price_lyd && (
@@ -602,7 +625,7 @@ export function ProductDetailsView({
                   </div>
                 </div>
               </div>
-            )}
+            </div>
           </div>
         </section>
 
@@ -726,7 +749,7 @@ export function ProductDetailsView({
         )}
 
         {/* Compact Organized Delivery Duration & Terms Strip */}
-        <section className="px-3 sm:px-4 space-y-2">
+        <section className="px-3 sm:px-4 space-y-2.5">
           <div className="z-glass-card rounded-[20px] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               <span className="inline-flex items-center gap-1.5 font-extrabold text-[#4F20C7]">
@@ -735,20 +758,37 @@ export function ProductDetailsView({
               </span>
               <span className="text-[#CFC6EA]" aria-hidden="true">|</span>
               <span className="font-bold text-[#17183F]">{deliveryMeta.short_ar}</span>
-              {product.hosting_duration_months ? (
+              {isDownloadOnlyActive ? (
                 <>
                   <span className="text-[#CFC6EA]" aria-hidden="true">|</span>
-                  <span className="font-bold text-[#4B4B6F] tabular-nums">
-                    استضافة {product.hosting_duration_months} شهراً
+                  <span className="font-bold text-[#656583]">
+                    تحميل ملفات فقط (بدون استضافة أو دومين)
                   </span>
                 </>
-              ) : null}
-              {product.domain_included ? (
+              ) : (
                 <>
-                  <span className="text-[#CFC6EA]" aria-hidden="true">|</span>
-                  <span className="font-extrabold text-[#0E7A58]">نطاق مشمول</span>
+                  {product.hosting_duration_months ? (
+                    <>
+                      <span className="text-[#CFC6EA]" aria-hidden="true">|</span>
+                      <span className="font-bold text-[#4B4B6F] tabular-nums">
+                        استضافة {product.hosting_duration_months} شهراً
+                      </span>
+                    </>
+                  ) : null}
+                  {product.domain_included ? (
+                    <>
+                      <span className="text-[#CFC6EA]" aria-hidden="true">|</span>
+                      <span className="font-extrabold text-[#0E7A58]">نطاق مشمول</span>
+                    </>
+                  ) : null}
+                  {product.renewal_included ? (
+                    <>
+                      <span className="text-[#CFC6EA]" aria-hidden="true">|</span>
+                      <span className="font-extrabold text-[#0E7A58]">تجديد مشمول</span>
+                    </>
+                  ) : null}
                 </>
-              ) : null}
+              )}
             </div>
 
             {(safeLiveDemo || safeVideoPreview) && (
@@ -830,7 +870,7 @@ export function ProductDetailsView({
                       السعر الأساسي ({formatLYD(product.price_lyd)}) · {choiceMeta.downloadDurationAr}
                     </span>
                     <span className="block text-[10.5px] leading-relaxed text-[#656583]">
-                      يظهر المشروع مباشرةً في صفحة التحميلات بحسابك بدون تعبئة بيانات إضافية.
+                      تحميل ملفات المشروع مباشرةً في حسابك بعد الدفع — لا يشمل استضافة أو دومين أو تركيب.
                     </span>
                   </span>
                 </button>
@@ -879,7 +919,10 @@ export function ProductDetailsView({
                       {choiceMeta.setupDurationAr}
                     </span>
                     <span className="block text-[10.5px] leading-relaxed text-[#656583]">
-                      بعد إتمام الدفع ستظهر لك تعليمات التجهيز لنركّب لك المشروع كاملاً.
+                      تركيب وتشغيل كامل بواسطة فريقنا
+                      {product.hosting_duration_months ? ` + استضافة ${product.hosting_duration_months} شهراً` : ''}
+                      {product.domain_included ? ' + دومين مشمول' : ''}
+                      . بعد الدفع تُزوّدنا ببياناتك (مثل Gmail والدومين) لنُجهّز لك كل شيء.
                     </span>
                   </span>
                 </button>
@@ -887,111 +930,120 @@ export function ProductDetailsView({
             </div>
           )}
 
-          {requiresOnboarding ? (
+          {product.delivery_type === 'existing_live_project' ? (
+            <div className="flex items-start gap-2.5 rounded-[18px] bg-[#EBFBF5] border border-[#1DBB87]/30 px-3.5 py-2.5 text-[11px] sm:text-xs leading-relaxed text-[#065F46]">
+              <ClipboardCheck className="h-4 w-4 shrink-0 mt-0.5 text-[#0E7A58]" />
+              <p>
+                <strong className="font-extrabold">مشروع قائم — يشمل التركيب ونقل الملكية الكامل:</strong>{' '}
+                يُسلّم هذا المشروع مُركّباً وجاهزاً بالكامل خلال {deliveryDuration}. مباشرةً بعد إتمام الدفع ستظهر لك خطوات تزويدنا ببياناتك (مثل بريد Gmail المخصّص والدومين) لنرفع لك المشروع جاهزاً.
+              </p>
+            </div>
+          ) : requiresOnboarding ? (
             <div className="flex items-start gap-2 rounded-[18px] bg-[#EFEAFE]/85 border border-[#702BE8]/15 px-3.5 py-2.5 text-[11px] sm:text-xs leading-relaxed text-[#4F20C7]">
               <ClipboardCheck className="h-4 w-4 shrink-0 mt-0.5 text-[#702BE8]" />
               <p>
                 <strong className="font-extrabold">بعد إتمام الدفع:</strong> ستظهر لك تعليمات
                 التجهيز (مثل إنشاء بريد Gmail والدومين) لإرسالها إلينا عبر قسم{' '}
-                <strong>طلباتي</strong>.
+                <strong>طلباتي</strong> لنركّب لك المشروع كاملاً خلال {deliveryDuration}.
               </p>
             </div>
-          ) : choiceMeta.allowSetupChoice ? (
+          ) : isDownloadOnlyActive ? (
             <div className="flex items-start gap-2 rounded-[18px] bg-[#EBFBF5] border border-[#1DBB87]/25 px-3.5 py-2.5 text-[11px] sm:text-xs leading-relaxed text-[#065F46]">
               <Download className="h-4 w-4 shrink-0 mt-0.5 text-[#0E7A58]" />
               <p>
-                <strong className="font-extrabold">تحميل مباشر بدون خطوات إضافية:</strong> بعد
-                الدفع ستجد ملفات المشروع مباشرةً في{' '}
-                <strong>ملفك الشخصي ← التحميلات والملفات</strong>.
+                <strong className="font-extrabold">تحميل ملفات المشروع فقط ({deliveryDuration}):</strong>{' '}
+                بعد الدفع ستجد ملفات المشروع مباشرةً في{' '}
+                <strong>ملفك الشخصي ← التحميلات والملفات</strong> بدون استضافة أو دومين أو خطوات إضافية.
               </p>
             </div>
           ) : null}
         </section>
 
-        {/* 5. Product Info Split Card ("معلومات المنتج") — EXACT match to screenshot! */}
+        {/* 5. Clean Product Info Card ("معلومات المنتج") — Full width, zero redundant image box */}
         <section className="px-3 sm:px-4">
-          <div className="z-glass-card rounded-[26px] p-3.5 sm:p-5 overflow-hidden">
-            {/* Soft Lavender Pill Header aligned to right */}
-            <div className="mb-3 flex items-center justify-start">
+          <div className="z-glass-card rounded-[26px] p-4 sm:p-5 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
               <div className="inline-flex items-center gap-2 rounded-full bg-[#EBE3FF] px-4 py-1.5 text-[13px] sm:text-[14.5px] font-black text-[#17183F]">
                 <FileText className="h-4 w-4 text-[#5B24DC]" />
                 <span>معلومات المنتج</span>
               </div>
+
+              {hasMoreInfo && (
+                <button
+                  type="button"
+                  onClick={() => setExpandedInfo((v) => !v)}
+                  className="inline-flex min-h-[32px] items-center gap-1 rounded-full bg-[#F5F0FF] px-3.5 py-1 text-[11px] font-extrabold text-[#5B24DC] border border-[#702BE8]/15 transition active:scale-95 hover:bg-[#EBE3FF]"
+                >
+                  <span>{expandedInfo ? 'عرض أقل' : 'عرض المزيد'}</span>
+                  {expandedInfo ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
-              {/* Right side: Formatted Description + Purple Checkmark Features */}
-              <div className="sm:col-span-7 space-y-3 order-1">
-                <div
-                  className={`space-y-2 text-[12.5px] sm:text-[13.5px] font-semibold leading-[1.8] text-[#2F3052] ${
-                    !expandedInfo && hasMoreInfo ? 'line-clamp-4 sm:line-clamp-5' : ''
-                  }`}
-                >
-                  {descriptionBlocks.length > 0 ? (
-                    descriptionBlocks.map((block, idx) =>
-                      block.type === 'ul' ? (
-                        <ul key={idx} className="space-y-1.5">
-                          {(block.items ?? []).map((item, i) => (
-                            <li key={i} className="flex items-start gap-2">
-                              <span className="mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#702BE8] text-white">
-                                <Check className="h-2.5 w-2.5 stroke-[3]" />
-                              </span>
-                              <span>{item}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <p key={idx}>{block.text}</p>
-                      )
+            <div className="space-y-3">
+              <div
+                className={`space-y-2 text-[12.5px] sm:text-[13.5px] font-semibold leading-[1.85] text-[#2F3052] ${
+                  !expandedInfo && hasMoreInfo ? 'line-clamp-5' : ''
+                }`}
+              >
+                {descriptionBlocks.length > 0 ? (
+                  descriptionBlocks.map((block, idx) =>
+                    block.type === 'ul' ? (
+                      <ul key={idx} className="space-y-1.5">
+                        {(block.items ?? []).map((item, i) => (
+                          <li key={i} className="flex items-start gap-2">
+                            <span className="mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#702BE8] text-white">
+                              <Check className="h-2.5 w-2.5 stroke-[3]" />
+                            </span>
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p key={idx}>{block.text}</p>
                     )
-                  ) : (
-                    <p>{product.short_description_ar}</p>
-                  )}
-                </div>
-
-                {visibleFeatures.length > 0 && (
-                  <ul className="space-y-2 pt-1">
-                    {visibleFeatures.map((f) => (
-                      <li
-                        key={f.id}
-                        className="flex items-center gap-2 text-[12.5px] sm:text-[13px] font-extrabold text-[#17183F] leading-snug"
-                      >
-                        <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#7B35F0] to-[#5B24DC] text-white shadow-sm">
-                          <Check className="h-3 w-3 stroke-[3]" />
-                        </span>
-                        <span>{f.label_ar}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  )
+                ) : (
+                  <p>{product.short_description_ar}</p>
                 )}
               </div>
 
-              {/* Left side: Featured Artwork + "عرض المزيد" pill button */}
-              <div className="sm:col-span-5 relative order-2">
-                <div className="relative overflow-hidden rounded-[20px] aspect-[4/3] sm:aspect-[4/4] bg-gradient-to-br from-[#E6E0FC] via-[#DCE8FF] to-[#EFEAFE] border border-white/90 shadow-inner">
-                  <ResilientImage
-                    src={product.thumbnail_url}
-                    alt={product.title_ar}
-                    className="h-full w-full object-cover"
-                  />
-                  {hasMoreInfo && (
-                    <div className="absolute inset-x-0 bottom-3 flex justify-center">
-                      <button
-                        type="button"
-                        onClick={() => setExpandedInfo((v) => !v)}
-                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-white/95 px-4 py-1.5 text-[11.5px] font-extrabold text-[#17183F] shadow-lg border border-[#702BE8]/15 transition active:scale-95 hover:text-[#5B24DC]"
-                      >
-                        <span>{expandedInfo ? 'عرض أقل' : 'عرض المزيد'}</span>
-                        {expandedInfo ? (
-                          <ChevronUp className="h-3.5 w-3.5" />
-                        ) : (
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                    </div>
-                  )}
+              {visibleFeatures.length > 0 && (
+                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-[#702BE8]/8">
+                  {visibleFeatures.map((f) => (
+                    <li
+                      key={f.id}
+                      className="flex items-center gap-2 text-[12.5px] sm:text-[13px] font-extrabold text-[#17183F] leading-snug"
+                    >
+                      <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#7B35F0] to-[#5B24DC] text-white shadow-sm">
+                        <Check className="h-3 w-3 stroke-[3]" />
+                      </span>
+                      <span>{f.label_ar}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {hasMoreInfo && (
+                <div className="pt-1 flex justify-center sm:hidden">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedInfo((v) => !v)}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[#F5F0FF] px-5 py-1.5 text-[11.5px] font-extrabold text-[#5B24DC] border border-[#702BE8]/15 transition active:scale-95"
+                  >
+                    <span>{expandedInfo ? 'عرض أقل' : 'عرض المزيد'}</span>
+                    {expandedInfo ? (
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    )}
+                  </button>
                 </div>
-              </div>
+              )}
             </div>
           </div>
         </section>

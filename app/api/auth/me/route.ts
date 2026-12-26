@@ -136,26 +136,37 @@ export async function GET(req: NextRequest) {
         const cfg = deliveryConfigMap[item.product_id];
         const dt = item.delivery_type as DeliveryType;
         const choiceRec = choiceMap[item.id];
-        const isDownloadOnly = choiceRec?.choice === 'download_only';
-        const isFullSetup = choiceRec?.choice === 'full_setup';
-        const requireSub = isDownloadOnly
-          ? false
-          : isFullSetup
-            ? true
-            : (cfg?.require_buyer_submission ?? isOnboardingRequiredByDefault(dt));
+        const isExistingLive = dt === 'existing_live_project';
+        const isDownloadOnly = !isExistingLive && choiceRec?.choice === 'download_only';
+        const isFullSetup = isExistingLive || choiceRec?.choice === 'full_setup';
+        const requireSub = isExistingLive
+          ? true
+          : isDownloadOnly
+            ? false
+            : isFullSetup
+              ? true
+              : (cfg?.require_buyer_submission ?? isOnboardingRequiredByDefault(dt));
 
-        const duration = isDownloadOnly
-          ? choiceRec.download_duration_ar || cfg?.download_duration_ar || 'تسليم فوري بعد الدفع'
-          : isFullSetup
-            ? choiceRec.setup_duration_ar || cfg?.setup_duration_ar || cfg?.delivery_duration_ar || getDefaultDeliveryDuration(dt, false)
-            : cfg?.delivery_duration_ar || getDefaultDeliveryDuration(dt, false);
+        const rawCfgDuration = cfg?.delivery_duration_ar?.trim() || '';
+        const safeLiveDuration =
+          rawCfgDuration && !rawCfgDuration.includes('فوري')
+            ? rawCfgDuration
+            : getDefaultDeliveryDuration(dt, false);
+
+        const duration = isExistingLive
+          ? safeLiveDuration
+          : isDownloadOnly
+            ? choiceRec?.download_duration_ar || cfg?.download_duration_ar || 'تسليم فوري بعد الدفع'
+            : isFullSetup
+              ? choiceRec?.setup_duration_ar || cfg?.setup_duration_ar || cfg?.delivery_duration_ar || getDefaultDeliveryDuration(dt, false)
+              : cfg?.delivery_duration_ar || getDefaultDeliveryDuration(dt, false);
 
         return {
           ...item,
           delivery_duration_ar: duration,
           require_buyer_submission: requireSub,
-          fulfillment_choice: choiceRec?.choice ?? (requireSub ? 'full_setup' : 'download_only'),
-          setup_fee_lyd: choiceRec?.setup_fee_lyd ?? 0,
+          fulfillment_choice: isExistingLive ? 'full_setup' : (choiceRec?.choice ?? (requireSub ? 'full_setup' : 'download_only')),
+          setup_fee_lyd: isExistingLive ? 0 : (choiceRec?.setup_fee_lyd ?? 0),
           post_purchase_instructions_ar: requireSub
             ? (cfg?.post_purchase_instructions_ar || getDefaultPostPurchaseInstructions(dt))
             : '',

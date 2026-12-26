@@ -5,7 +5,10 @@ import Link from 'next/link';
 import { Star, ShoppingCart, Clock } from 'lucide-react';
 import type { Product } from '@/types/zarnix';
 import { useStore } from '@/context/store-context';
-import { resolveEffectiveDeliveryDuration } from '@/lib/delivery-onboarding';
+import {
+  resolveProductSetupChoiceMeta,
+  resolveStorefrontCardDuration,
+} from '@/lib/delivery-onboarding';
 import { calcDiscountPercent, formatLYD, getDeliveryTypeMeta } from '@/lib/format';
 
 const BADGE_TONES: Record<string, string> = {
@@ -22,7 +25,8 @@ export function ProductCard({ product }: { product: Product }) {
   const discount = calcDiscountPercent(product.price_lyd, product.original_price_lyd);
   const badgeClass = BADGE_TONES[product.badge_tone ?? 'purple'] ?? BADGE_TONES.purple;
   const deliveryMeta = getDeliveryTypeMeta(product.delivery_type);
-  const deliveryDuration = resolveEffectiveDeliveryDuration(product, deliveryMetaMap);
+  const deliveryDuration = resolveStorefrontCardDuration(product, deliveryMetaMap);
+  const choiceMeta = resolveProductSetupChoiceMeta(product, deliveryMetaMap);
 
   return (
     <article className="z-product-card group relative flex h-full flex-col overflow-hidden rounded-[22px] transition-transform duration-200 hover:-translate-y-0.5">
@@ -67,6 +71,7 @@ export function ProductCard({ product }: { product: Product }) {
         <div className="flex items-center justify-between gap-1 text-[10px] mb-1">
           <span className="font-semibold text-[#656583] truncate">
             {deliveryMeta.short_ar}
+            {choiceMeta.allowSetupChoice ? ' · متاح مع تركيب' : ''}
           </span>
           {reviewsEnabled && product.reviews_count > 0 && (
             <span className="inline-flex items-center gap-0.5 font-bold text-[#17183F] tabular-nums shrink-0">

@@ -70,13 +70,13 @@ const DEFAULT_FORM = {
   delivery_type: 'full_source_package' as DeliveryType,
   price_lyd: '',
   original_price_lyd: '',
-  thumbnail_url: '/images/miza-store.jpg',
+  thumbnail_url: '',
   live_demo_url: '',
   video_preview_url: '',
   hosting_duration_months: '',
   domain_included: false,
   renewal_included: false,
-  delivery_duration_ar: '',
+  delivery_duration_ar: 'تسليم فوري بعد الدفع',
   require_buyer_submission: false,
   post_purchase_instructions_ar: '',
   allow_setup_choice: false,
@@ -84,7 +84,7 @@ const DEFAULT_FORM = {
   setup_title_ar: '',
   setup_duration_ar: '',
   download_title_ar: '',
-  download_duration_ar: '',
+  download_duration_ar: 'تسليم فوري بعد الدفع',
   is_unique_asset: false,
   is_sold: false,
   allow_multiple_qty: false,
@@ -195,7 +195,7 @@ export function AdminProductsView({
 
   const openCreate = () => {
     setForm({ ...DEFAULT_FORM, category_id: categories[0]?.id ?? '' });
-    setMedia([{ media_type: 'image', url: '/images/miza-store.jpg', caption_ar: '' }]);
+    setMedia([]);
     setSpecs([
       { spec_label: 'Frontend', spec_value: 'Next.js' },
       { spec_label: 'Database', spec_value: 'PostgreSQL' },
@@ -401,6 +401,24 @@ export function AdminProductsView({
       setEditorTab('basic');
       return;
     }
+    const resolvedThumb = form.thumbnail_url.trim() || '/images/miza-store.jpg';
+    const hasCustomThumb = resolvedThumb !== '/images/miza-store.jpg';
+    const cleanedMedia = media.filter((m) => {
+      const url = m.url.trim();
+      if (!url) return false;
+      if (hasCustomThumb && url === '/images/miza-store.jpg') return false;
+      return true;
+    });
+
+    const isExistingLive = form.delivery_type === 'existing_live_project';
+    const isSourcePkg = form.delivery_type === 'full_source_package';
+    const normalizedDownloadDuration = isSourcePkg
+      ? (form.download_duration_ar.trim() || (form.instant_delivery ? DEFAULT_DOWNLOAD_DURATION_AR : 'خلال 24 ساعة عمل'))
+      : '';
+    const normalizedDeliveryDuration = isSourcePkg
+      ? normalizedDownloadDuration
+      : (form.delivery_duration_ar.trim() || (isExistingLive ? 'خلال 3 - 5 أيام عمل' : DEFAULT_SETUP_DURATION_AR));
+
     const payload = {
       ...(form.id ? { id: form.id } : {}),
       title_ar: form.title_ar.trim(),
@@ -414,25 +432,34 @@ export function AdminProductsView({
       delivery_type: form.delivery_type,
       price_lyd: Number(form.price_lyd || 0),
       original_price_lyd: form.original_price_lyd ? Number(form.original_price_lyd) : null,
-      thumbnail_url: form.thumbnail_url.trim(),
+      thumbnail_url: resolvedThumb,
       live_demo_url: form.live_demo_url.trim() || null,
       video_preview_url: form.video_preview_url.trim() || null,
-      hosting_duration_months: form.hosting_duration_months ? Number(form.hosting_duration_months) : null,
-      domain_included: form.domain_included,
-      renewal_included: form.renewal_included,
-      delivery_duration_ar: form.delivery_duration_ar.trim(),
-      require_buyer_submission: form.require_buyer_submission,
+      hosting_duration_months:
+        isSourcePkg && !form.allow_setup_choice
+          ? null
+          : form.hosting_duration_months
+            ? Number(form.hosting_duration_months)
+            : null,
+      domain_included: isSourcePkg && !form.allow_setup_choice ? false : form.domain_included,
+      renewal_included: isSourcePkg && !form.allow_setup_choice ? false : form.renewal_included,
+      delivery_duration_ar: normalizedDeliveryDuration,
+      require_buyer_submission: isExistingLive
+        ? true
+        : isSourcePkg
+          ? form.allow_setup_choice
+          : form.require_buyer_submission,
       post_purchase_instructions_ar: form.post_purchase_instructions_ar.trim(),
-      allow_setup_choice: form.allow_setup_choice,
-      setup_price_lyd: Math.max(0, Number(form.setup_price_lyd || 0)),
-      setup_title_ar: form.setup_title_ar.trim(),
-      setup_duration_ar: form.setup_duration_ar.trim(),
-      download_title_ar: form.download_title_ar.trim(),
-      download_duration_ar: form.download_duration_ar.trim(),
-      is_unique_asset: form.delivery_type === 'existing_live_project' ? true : form.is_unique_asset,
+      allow_setup_choice: isSourcePkg ? form.allow_setup_choice : false,
+      setup_price_lyd: isSourcePkg && form.allow_setup_choice ? Math.max(0, Number(form.setup_price_lyd || 0)) : 0,
+      setup_title_ar: isSourcePkg && form.allow_setup_choice ? form.setup_title_ar.trim() : '',
+      setup_duration_ar: isSourcePkg && form.allow_setup_choice ? form.setup_duration_ar.trim() : '',
+      download_title_ar: isSourcePkg ? form.download_title_ar.trim() : '',
+      download_duration_ar: normalizedDownloadDuration,
+      is_unique_asset: isExistingLive ? true : form.is_unique_asset,
       is_sold: form.is_sold,
-      allow_multiple_qty: form.delivery_type === 'existing_live_project' ? false : form.allow_multiple_qty,
-      instant_delivery: form.delivery_type === 'full_source_package' ? form.instant_delivery : false,
+      allow_multiple_qty: isExistingLive ? false : form.allow_multiple_qty,
+      instant_delivery: isSourcePkg ? form.instant_delivery : false,
       license_summary_ar: form.license_summary_ar.trim() || null,
       transfer_checklist_ar: form.transfer_checklist_text
         .split('\n')
@@ -442,7 +469,7 @@ export function AdminProductsView({
       is_featured: form.is_featured,
       is_best_seller: form.is_best_seller,
       is_published: form.is_published,
-      media: media.filter((m) => m.url.trim()),
+      media: cleanedMedia,
       specs: specs.filter((s) => s.spec_label.trim() && s.spec_value.trim()),
       deliverables_all: deliverables.filter((d) => d.label_ar.trim()),
     };
@@ -1137,304 +1164,508 @@ export function AdminProductsView({
           )}
 
           {editorTab === 'pricing' && (
-            <>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <label className="block font-bold text-slate-600">
-                  السعر الحالي (LYD) *
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    step="0.01"
-                    value={form.price_lyd}
-                    onChange={(e) => setForm((f) => ({ ...f, price_lyd: e.target.value }))}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums outline-none"
-                  />
-                </label>
-                <label className="block font-bold text-slate-600">
-                  السعر قبل الخصم (اختياري)
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={form.original_price_lyd}
-                    onChange={(e) => setForm((f) => ({ ...f, original_price_lyd: e.target.value }))}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums outline-none"
-                  />
-                </label>
-                <label className="block font-bold text-slate-600">
-                  نموذج التسليم *
-                  <select
-                    value={form.delivery_type}
-                    onChange={(e) => {
-                      const nextType = e.target.value as DeliveryType;
-                      setForm((f) => ({
-                        ...f,
-                        delivery_type: nextType,
-                        require_buyer_submission: isOnboardingRequiredByDefault(nextType),
-                        post_purchase_instructions_ar:
-                          f.post_purchase_instructions_ar.trim() ||
-                          !isOnboardingRequiredByDefault(nextType)
-                            ? f.post_purchase_instructions_ar
-                            : getDefaultPostPurchaseInstructions(nextType),
-                      }));
-                    }}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 font-bold outline-none"
-                  >
-                    <option value="full_source_package">كود مصدري كامل</option>
-                    <option value="installed_hosted">مركب على استضافة</option>
-                    <option value="existing_live_project">مشروع قائم (نقل ملكية)</option>
-                  </select>
-                </label>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="block font-bold text-slate-600">
-                  رابط المعاينة الحقيقية (https://...)
-                  <input
-                    type="url"
-                    dir="ltr"
-                    value={form.live_demo_url}
-                    onChange={(e) => setForm((f) => ({ ...f, live_demo_url: e.target.value }))}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 outline-none"
-                  />
-                </label>
-                <label className="block font-bold text-slate-600">
-                  مدة الاستضافة (بالأشهر)
-                  <input
-                    type="number"
-                    min={1}
-                    value={form.hosting_duration_months}
-                    onChange={(e) => setForm((f) => ({ ...f, hosting_duration_months: e.target.value }))}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums outline-none"
-                  />
-                </label>
-              </div>
-              <label className="block font-bold text-slate-600">
-                ملف التسليم الخاص (Storage Private Bucket)
-                <div className="mt-1 flex gap-2">
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={form.private_storage_path}
-                    onChange={(e) => setForm((f) => ({ ...f, private_storage_path: e.target.value }))}
-                    placeholder="packages/project-v1.zip"
-                    className="flex-1 rounded-xl border border-slate-200 px-3 py-2 font-mono outline-none"
-                  />
-                  <FileUploadButton
-                    accessToken={accessToken}
-                    kind="deliverable"
-                    accept=".zip,.rar,.7z,.tar,.gz,.pdf"
-                    label="رفع ZIP"
-                    onUploaded={({ path }) => {
-                      setForm((f) => ({ ...f, private_storage_path: path }));
-                      onNotify('تم رفع ملف الحزمة بنجاح إلى Storage الخاص', 'success');
-                    }}
-                    onError={(msg) => onNotify(msg, 'error')}
-                  />
-                </div>
-              </label>
-              <label className="block font-bold text-slate-600">
-                ملخص الترخيص
-                <input
-                  type="text"
-                  value={form.license_summary_ar}
-                  onChange={(e) => setForm((f) => ({ ...f, license_summary_ar: e.target.value }))}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 outline-none"
-                />
-              </label>
-              <label className="block font-bold text-slate-600">
-                خطوات نقل الملكية (سطر لكل خطوة)
-                <textarea
-                  rows={3}
-                  value={form.transfer_checklist_text}
-                  onChange={(e) => setForm((f) => ({ ...f, transfer_checklist_text: e.target.value }))}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 outline-none"
-                />
-              </label>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 rounded-xl bg-slate-50 p-3">
-                {[
-                  { key: 'instant_delivery', label: 'تسليم فوري' },
-                  { key: 'domain_included', label: 'دومين مشمول' },
-                  { key: 'renewal_included', label: 'تجديد مشمول' },
-                  { key: 'is_unique_asset', label: 'أصل فريد (مرة واحدة)' },
-                  { key: 'is_sold', label: 'تم البيع' },
-                  { key: 'allow_multiple_qty', label: 'السماح بكمية متعددة' },
-                ].map((opt) => (
-                  <label key={opt.key} className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+            <div className="space-y-4">
+              {/* 1. Pricing & Delivery Model */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-3">
+                <p className="font-black text-[#17183F]">1. السعر ونموذج البيع</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block font-bold text-slate-600">
+                    السعر الأساسي (LYD) *
                     <input
-                      type="checkbox"
-                      checked={Boolean(form[opt.key as keyof typeof form])}
-                      onChange={(e) => setForm((f) => ({ ...f, [opt.key]: e.target.checked }))}
+                      type="number"
+                      required
+                      min={0}
+                      step="0.01"
+                      value={form.price_lyd}
+                      onChange={(e) => setForm((f) => ({ ...f, price_lyd: e.target.value }))}
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums outline-none focus:border-[#702BE8]"
                     />
-                    <span>{opt.label}</span>
                   </label>
-                ))}
-              </div>
-              {/* Dual Fulfillment Choice Configuration (Download Only vs Full Setup) */}
-              <div className="rounded-xl border border-[#1DBB87]/35 bg-[#EBFBF5]/70 p-3.5 space-y-3">
-                <label className="flex items-start gap-2 font-black text-[#065F46] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={form.allow_setup_choice}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setForm((f) => ({
-                        ...f,
-                        allow_setup_choice: checked,
-                        post_purchase_instructions_ar:
-                          checked && !f.post_purchase_instructions_ar.trim()
-                            ? getDefaultPostPurchaseInstructions(f.delivery_type)
-                            : f.post_purchase_instructions_ar,
-                        setup_title_ar: checked && !f.setup_title_ar.trim() ? DEFAULT_SETUP_TITLE_AR : f.setup_title_ar,
-                        setup_duration_ar: checked && !f.setup_duration_ar.trim() ? DEFAULT_SETUP_DURATION_AR : f.setup_duration_ar,
-                        download_title_ar: checked && !f.download_title_ar.trim() ? DEFAULT_DOWNLOAD_TITLE_AR : f.download_title_ar,
-                        download_duration_ar: checked && !f.download_duration_ar.trim() ? DEFAULT_DOWNLOAD_DURATION_AR : f.download_duration_ar,
-                      }));
-                    }}
-                    className="mt-0.5"
-                  />
-                  <span>
-                    إتاحة خيار «تحميل الملفات فقط» أو «التركيب الكامل» للعميل قبل الشراء
-                  </span>
-                </label>
-                <p className="text-[10.5px] font-semibold leading-relaxed text-[#0E7A58]">
-                  عند التفعيل يختار العميل قبل الدفع: إذا اختار التحميل فقط لن تظهر له التعليمات وسيجد المشروع مباشرةً في صفحة التحميلات بحسابه؛ وإذا اختار التركيب الكامل ستظهر له التعليمات بعد الشراء ليُرسل بيانات التجهيز.
-                </p>
+                  <label className="block font-bold text-slate-600">
+                    السعر قبل الخصم (اختياري)
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={form.original_price_lyd}
+                      onChange={(e) => setForm((f) => ({ ...f, original_price_lyd: e.target.value }))}
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums outline-none focus:border-[#702BE8]"
+                    />
+                  </label>
+                </div>
 
-                {form.allow_setup_choice && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                    <label className="block font-bold text-[#17183F]">
-                      عنوان خيار التحميل فقط
+                <div>
+                  <p className="mb-1.5 font-bold text-slate-600">اختر نموذج التسليم *</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {[
+                      {
+                        value: 'full_source_package' as DeliveryType,
+                        title: 'ملفات مشروع (تسليم فوري)',
+                        desc: 'يحمل المشتري الملفات فوراً، ويمكنك إضافة خيار التركيب برسوم ومدة أطول.',
+                      },
+                      {
+                        value: 'installed_hosted' as DeliveryType,
+                        title: 'مركّب على استضافة',
+                        desc: 'تجهيز وتركيب كامل بواسطة الفريق مع طلب بيانات العميل بعد الدفع.',
+                      },
+                      {
+                        value: 'existing_live_project' as DeliveryType,
+                        title: 'مشروع قائم (نقل ملكية)',
+                        desc: 'يُباع لعميل واحد فقط وبتركيب ونقل ملكية كامل إجباري بعد الدفع.',
+                      },
+                    ].map((opt) => {
+                      const active = form.delivery_type === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => {
+                            const nextType = opt.value;
+                            setForm((f) => {
+                              if (nextType === 'existing_live_project') {
+                                const nonInstantDur =
+                                  f.delivery_duration_ar.trim() && !f.delivery_duration_ar.includes('فوري')
+                                    ? f.delivery_duration_ar
+                                    : 'خلال 3 - 5 أيام عمل';
+                                return {
+                                  ...f,
+                                  delivery_type: nextType,
+                                  allow_setup_choice: false,
+                                  setup_price_lyd: '0',
+                                  instant_delivery: false,
+                                  is_unique_asset: true,
+                                  allow_multiple_qty: false,
+                                  require_buyer_submission: true,
+                                  delivery_duration_ar: nonInstantDur,
+                                  post_purchase_instructions_ar:
+                                    f.post_purchase_instructions_ar.trim() ||
+                                    getDefaultPostPurchaseInstructions('existing_live_project'),
+                                };
+                              }
+                              if (nextType === 'installed_hosted') {
+                                const nonInstantDur =
+                                  f.delivery_duration_ar.trim() && !f.delivery_duration_ar.includes('فوري')
+                                    ? f.delivery_duration_ar
+                                    : DEFAULT_SETUP_DURATION_AR;
+                                return {
+                                  ...f,
+                                  delivery_type: nextType,
+                                  allow_setup_choice: false,
+                                  setup_price_lyd: '0',
+                                  instant_delivery: false,
+                                  require_buyer_submission: true,
+                                  delivery_duration_ar: nonInstantDur,
+                                  post_purchase_instructions_ar:
+                                    f.post_purchase_instructions_ar.trim() ||
+                                    getDefaultPostPurchaseInstructions('installed_hosted'),
+                                };
+                              }
+                              const dlDur = f.download_duration_ar.trim() || DEFAULT_DOWNLOAD_DURATION_AR;
+                              return {
+                                ...f,
+                                delivery_type: nextType,
+                                instant_delivery: !dlDur.includes('24'),
+                                download_duration_ar: dlDur,
+                                delivery_duration_ar: dlDur,
+                                require_buyer_submission: f.allow_setup_choice,
+                              };
+                            });
+                          }}
+                          className={`rounded-xl border-2 p-2.5 text-right transition ${
+                            active
+                              ? 'border-[#702BE8] bg-[#F5F0FF] shadow-sm'
+                              : 'border-slate-200 bg-slate-50/70 hover:border-[#702BE8]/40'
+                          }`}
+                        >
+                          <span className="block font-black text-[#17183F]">{opt.title}</span>
+                          <span className="mt-1 block text-[10.5px] font-semibold leading-relaxed text-slate-500">
+                            {opt.desc}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. Delivery Duration, Setup Upgrade & Hosting (Zero Duplication per Model) */}
+              {form.delivery_type === 'full_source_package' ? (
+                <div className="space-y-3">
+                  <div className="rounded-2xl border border-[#702BE8]/20 bg-[#F7F3FF]/70 p-3.5 space-y-2.5">
+                    <p className="font-black text-[#17183F]">2. التسليم الأساسي للملفات (بدون استضافة أو دومين)</p>
+                    <p className="text-[11px] font-semibold text-slate-600">
+                      عند شراء السعر الأساسي يحصل العميل على ملفات المشروع فقط بدون استضافة أو دومين أو تركيب.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {[DEFAULT_DOWNLOAD_DURATION_AR, 'خلال 24 ساعة عمل'].map((preset) => {
+                        const currentDl = form.download_duration_ar.trim() || DEFAULT_DOWNLOAD_DURATION_AR;
+                        const active = currentDl === preset;
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() =>
+                              setForm((f) => ({
+                                ...f,
+                                instant_delivery: preset === DEFAULT_DOWNLOAD_DURATION_AR,
+                                download_duration_ar: preset,
+                                delivery_duration_ar: preset,
+                              }))
+                            }
+                            className={`rounded-full px-3 py-1.5 text-[11px] font-extrabold transition ${
+                              active
+                                ? 'bg-[#702BE8] text-white shadow-sm'
+                                : 'bg-white border border-[#702BE8]/20 text-[#4F20C7] hover:bg-[#EFEAFE]'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Optional Setup Add-on Card */}
+                  <div className="rounded-2xl border border-[#1DBB87]/35 bg-[#EBFBF5]/70 p-3.5 space-y-3">
+                    <label className="flex items-start gap-2 font-black text-[#065F46] cursor-pointer">
                       <input
-                        type="text"
-                        value={form.download_title_ar}
-                        onChange={(e) => setForm((f) => ({ ...f, download_title_ar: e.target.value }))}
-                        placeholder={DEFAULT_DOWNLOAD_TITLE_AR}
-                        className="mt-1 w-full rounded-xl border border-[#1DBB87]/30 bg-white px-3 py-2 text-xs outline-none focus:border-[#0E7A58]"
+                        type="checkbox"
+                        checked={form.allow_setup_choice}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setForm((f) => ({
+                            ...f,
+                            allow_setup_choice: checked,
+                            require_buyer_submission: checked,
+                            post_purchase_instructions_ar:
+                              checked && !f.post_purchase_instructions_ar.trim()
+                                ? getDefaultPostPurchaseInstructions('full_source_package')
+                                : f.post_purchase_instructions_ar,
+                            setup_title_ar:
+                              checked && !f.setup_title_ar.trim() ? DEFAULT_SETUP_TITLE_AR : f.setup_title_ar,
+                            setup_duration_ar:
+                              checked && !f.setup_duration_ar.trim() ? DEFAULT_SETUP_DURATION_AR : f.setup_duration_ar,
+                            download_title_ar:
+                              checked && !f.download_title_ar.trim() ? DEFAULT_DOWNLOAD_TITLE_AR : f.download_title_ar,
+                            download_duration_ar: f.download_duration_ar.trim() || DEFAULT_DOWNLOAD_DURATION_AR,
+                          }));
+                        }}
+                        className="mt-0.5"
                       />
+                      <span>إتاحة خيار التركيب الكامل بواسطة فريقنا (زيادة السعر والمدة + استضافة ودومين)</span>
                     </label>
+
+                    {form.allow_setup_choice && (
+                      <div className="space-y-3 border-t border-[#1DBB87]/25 pt-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <label className="block font-bold text-[#17183F]">
+                            الزيادة على السعر للتركيب الكامل (د.ل)
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={form.setup_price_lyd}
+                              onChange={(e) => setForm((f) => ({ ...f, setup_price_lyd: e.target.value }))}
+                              placeholder="مثال: 250"
+                              className="mt-1 w-full rounded-xl border border-[#1DBB87]/35 bg-white px-3 py-2 text-xs tabular-nums outline-none focus:border-[#0E7A58]"
+                            />
+                          </label>
+                          <label className="block font-bold text-[#17183F]">
+                            مدة تنفيذ التركيب الكامل
+                            <input
+                              type="text"
+                              value={form.setup_duration_ar}
+                              onChange={(e) => setForm((f) => ({ ...f, setup_duration_ar: e.target.value }))}
+                              placeholder={DEFAULT_SETUP_DURATION_AR}
+                              className="mt-1 w-full rounded-xl border border-[#1DBB87]/35 bg-white px-3 py-2 text-xs outline-none focus:border-[#0E7A58]"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {['خلال 2 - 4 أيام عمل', 'خلال 3 - 5 أيام عمل', 'خلال أسبوع عمل'].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => setForm((f) => ({ ...f, setup_duration_ar: preset }))}
+                              className={`rounded-full px-2.5 py-1 text-[10.5px] font-bold transition ${
+                                form.setup_duration_ar === preset
+                                  ? 'bg-[#0E7A58] text-white'
+                                  : 'bg-white border border-[#1DBB87]/30 text-[#065F46] hover:bg-[#D1FAE5]'
+                              }`}
+                            >
+                              {preset}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                          <label className="block font-bold text-[#17183F]">
+                            مدة الاستضافة مع التركيب (أشهر)
+                            <input
+                              type="number"
+                              min={1}
+                              value={form.hosting_duration_months}
+                              onChange={(e) => setForm((f) => ({ ...f, hosting_duration_months: e.target.value }))}
+                              placeholder="مثال: 12"
+                              className="mt-1 w-full rounded-xl border border-[#1DBB87]/35 bg-white px-3 py-2 tabular-nums outline-none"
+                            />
+                          </label>
+                          <label className="flex items-center gap-2 rounded-xl border border-[#1DBB87]/25 bg-white px-3 py-2 font-bold text-[#17183F] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={form.domain_included}
+                              onChange={(e) => setForm((f) => ({ ...f, domain_included: e.target.checked }))}
+                            />
+                            <span>دومين مشمول</span>
+                          </label>
+                          <label className="flex items-center gap-2 rounded-xl border border-[#1DBB87]/25 bg-white px-3 py-2 font-bold text-[#17183F] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={form.renewal_included}
+                              onChange={(e) => setForm((f) => ({ ...f, renewal_included: e.target.checked }))}
+                            />
+                            <span>تجديد مشمول</span>
+                          </label>
+                        </div>
+
+                        <label className="block font-bold text-[#17183F]">
+                          تعليمات ما بعد الدفع (تظهر فقط لمن يختار التركيب الكامل)
+                          <textarea
+                            rows={3}
+                            value={form.post_purchase_instructions_ar}
+                            onChange={(e) =>
+                              setForm((f) => ({ ...f, post_purchase_instructions_ar: e.target.value }))
+                            }
+                            placeholder="1. أنشئ حساب Gmail جديد مخصص للمشروع&#10;2. اكتب اسم الدومين المطلوب..."
+                            className="mt-1 w-full rounded-xl border border-[#1DBB87]/35 bg-white px-3 py-2 leading-relaxed outline-none focus:border-[#0E7A58]"
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-[#702BE8]/20 bg-[#F7F3FF]/70 p-3.5 space-y-3">
+                  <p className="font-black text-[#17183F]">2. مدة التسليم والتركيب والاستضافة</p>
+
+                  {form.delivery_type === 'existing_live_project' && (
+                    <div className="rounded-xl border border-[#1DBB87]/35 bg-[#EBFBF5] px-3 py-2 text-[11px] font-bold text-[#065F46] leading-relaxed">
+                      مشروع قائم: خيار التركيب ونقل الملكية الكامل إجباري، ولا يُباع إلا لعميل واحد فقط. وبعد الدفع يظهر للعميل نموذج إرسال بياناته (Gmail والدومين) فوراً.
+                    </div>
+                  )}
+
+                  <label className="block font-bold text-[#17183F]">
+                    مدة التسليم والتركيب المتوقعة *
+                    <input
+                      type="text"
+                      value={form.delivery_duration_ar}
+                      onChange={(e) => setForm((f) => ({ ...f, delivery_duration_ar: e.target.value }))}
+                      placeholder="مثال: خلال 3 - 5 أيام عمل"
+                      className="mt-1 w-full rounded-xl border border-[#702BE8]/20 bg-white px-3 py-2 outline-none focus:border-[#702BE8]"
+                    />
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {DELIVERY_DURATION_PRESETS.filter((p) => p !== DEFAULT_DOWNLOAD_DURATION_AR).map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setForm((f) => ({ ...f, delivery_duration_ar: preset }))}
+                        className={`rounded-full px-2.5 py-1 text-[10.5px] font-bold transition ${
+                          form.delivery_duration_ar === preset
+                            ? 'bg-[#702BE8] text-white'
+                            : 'bg-white border border-[#702BE8]/20 text-[#4F20C7] hover:bg-[#EFEAFE]'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
                     <label className="block font-bold text-[#17183F]">
-                      مدة تسليم التحميل فقط
-                      <input
-                        type="text"
-                        value={form.download_duration_ar}
-                        onChange={(e) => setForm((f) => ({ ...f, download_duration_ar: e.target.value }))}
-                        placeholder={DEFAULT_DOWNLOAD_DURATION_AR}
-                        className="mt-1 w-full rounded-xl border border-[#1DBB87]/30 bg-white px-3 py-2 text-xs outline-none focus:border-[#0E7A58]"
-                      />
-                    </label>
-                    <label className="block font-bold text-[#17183F]">
-                      عنوان خيار التركيب الكامل
-                      <input
-                        type="text"
-                        value={form.setup_title_ar}
-                        onChange={(e) => setForm((f) => ({ ...f, setup_title_ar: e.target.value }))}
-                        placeholder={DEFAULT_SETUP_TITLE_AR}
-                        className="mt-1 w-full rounded-xl border border-[#1DBB87]/30 bg-white px-3 py-2 text-xs outline-none focus:border-[#0E7A58]"
-                      />
-                    </label>
-                    <label className="block font-bold text-[#17183F]">
-                      مدة تنفيذ التركيب الكامل
-                      <input
-                        type="text"
-                        value={form.setup_duration_ar}
-                        onChange={(e) => setForm((f) => ({ ...f, setup_duration_ar: e.target.value }))}
-                        placeholder={DEFAULT_SETUP_DURATION_AR}
-                        className="mt-1 w-full rounded-xl border border-[#1DBB87]/30 bg-white px-3 py-2 text-xs outline-none focus:border-[#0E7A58]"
-                      />
-                    </label>
-                    <label className="block font-bold text-[#17183F] sm:col-span-2">
-                      رسوم التركيب الكامل الإضافية (د.ل) — اتركها 0 إذا كانت مشمولة مجاناً
+                      مدة الاستضافة (أشهر)
                       <input
                         type="number"
-                        min={0}
-                        step="0.01"
-                        value={form.setup_price_lyd}
-                        onChange={(e) => setForm((f) => ({ ...f, setup_price_lyd: e.target.value }))}
-                        placeholder="0"
-                        className="mt-1 w-full rounded-xl border border-[#1DBB87]/30 bg-white px-3 py-2 text-xs tabular-nums outline-none focus:border-[#0E7A58]"
+                        min={1}
+                        value={form.hosting_duration_months}
+                        onChange={(e) => setForm((f) => ({ ...f, hosting_duration_months: e.target.value }))}
+                        placeholder="مثال: 12"
+                        className="mt-1 w-full rounded-xl border border-[#702BE8]/20 bg-white px-3 py-2 tabular-nums outline-none"
                       />
                     </label>
+                    <label className="flex items-center gap-2 rounded-xl border border-[#702BE8]/15 bg-white px-3 py-2 font-bold text-[#17183F] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.domain_included}
+                        onChange={(e) => setForm((f) => ({ ...f, domain_included: e.target.checked }))}
+                      />
+                      <span>دومين مشمول</span>
+                    </label>
+                    <label className="flex items-center gap-2 rounded-xl border border-[#702BE8]/15 bg-white px-3 py-2 font-bold text-[#17183F] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.renewal_included}
+                        onChange={(e) => setForm((f) => ({ ...f, renewal_included: e.target.checked }))}
+                      />
+                      <span>تجديد مشمول</span>
+                    </label>
                   </div>
-                )}
-              </div>
 
-              <div className="rounded-xl border border-[#702BE8]/20 bg-[#F7F3FF]/70 p-3.5 space-y-3">
-                <label className="block font-bold text-[#17183F]">
-                  مدة التسليم المتوقعة (تظهر للعميل قبل الشراء)
-                  <input
-                    type="text"
-                    value={form.delivery_duration_ar}
-                    onChange={(e) => setForm((f) => ({ ...f, delivery_duration_ar: e.target.value }))}
-                    placeholder="مثال: خلال 2 - 4 أيام عمل"
-                    className="mt-1 w-full rounded-xl border border-[#702BE8]/20 bg-white px-3 py-2 outline-none focus:border-[#702BE8]"
+                  {form.delivery_type === 'installed_hosted' && (
+                    <label className="flex items-start gap-2 font-bold text-[#17183F] cursor-pointer pt-1">
+                      <input
+                        type="checkbox"
+                        checked={form.require_buyer_submission}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            require_buyer_submission: e.target.checked,
+                            post_purchase_instructions_ar:
+                              e.target.checked && !f.post_purchase_instructions_ar.trim()
+                                ? getDefaultPostPurchaseInstructions(f.delivery_type)
+                                : f.post_purchase_instructions_ar,
+                          }))
+                        }
+                        className="mt-0.5"
+                      />
+                      <span>طلب إرسال بيانات التجهيز (Gmail والدومين) من العميل بعد الدفع</span>
+                    </label>
+                  )}
+
+                  {(form.delivery_type === 'existing_live_project' || form.require_buyer_submission) && (
+                    <label className="block font-bold text-[#17183F]">
+                      تعليمات ما بعد الدفع للعميل (مثل إنشاء Gmail جديد والدومين)
+                      <textarea
+                        rows={4}
+                        value={form.post_purchase_instructions_ar}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, post_purchase_instructions_ar: e.target.value }))
+                        }
+                        placeholder="1. أنشئ حساب Gmail جديد مخصص للمشروع&#10;2. اكتب اسم الدومين المطلوب..."
+                        className="mt-1 w-full rounded-xl border border-[#702BE8]/20 bg-white px-3 py-2 leading-relaxed outline-none focus:border-[#702BE8]"
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
+
+              {/* 3. Files, Live Demo, License & Stock Status */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-3">
+                <p className="font-black text-[#17183F]">3. الملفات والروابط والترخيص</p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block font-bold text-slate-600">
+                    رابط المعاينة الحية (https://...)
+                    <input
+                      type="url"
+                      dir="ltr"
+                      value={form.live_demo_url}
+                      onChange={(e) => setForm((f) => ({ ...f, live_demo_url: e.target.value }))}
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-[#702BE8]"
+                    />
+                  </label>
+                  <label className="block font-bold text-slate-600">
+                    ملخص الترخيص
+                    <input
+                      type="text"
+                      value={form.license_summary_ar}
+                      onChange={(e) => setForm((f) => ({ ...f, license_summary_ar: e.target.value }))}
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-[#702BE8]"
+                    />
+                  </label>
+                </div>
+
+                <label className="block font-bold text-slate-600">
+                  ملف التسليم الخاص (Storage Private Bucket)
+                  <div className="mt-1 flex gap-2">
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={form.private_storage_path}
+                      onChange={(e) => setForm((f) => ({ ...f, private_storage_path: e.target.value }))}
+                      placeholder="packages/project-v1.zip"
+                      className="flex-1 rounded-xl border border-slate-200 px-3 py-2 font-mono outline-none"
+                    />
+                    <FileUploadButton
+                      accessToken={accessToken}
+                      kind="deliverable"
+                      accept=".zip,.rar,.7z,.tar,.gz,.pdf"
+                      label="رفع ZIP"
+                      onUploaded={({ path }) => {
+                        setForm((f) => ({ ...f, private_storage_path: path }));
+                        onNotify('تم رفع ملف الحزمة بنجاح إلى Storage الخاص', 'success');
+                      }}
+                      onError={(msg) => onNotify(msg, 'error')}
+                    />
+                  </div>
+                </label>
+
+                <label className="block font-bold text-slate-600">
+                  خطوات التسليم ونقل الملكية (سطر لكل خطوة)
+                  <textarea
+                    rows={3}
+                    value={form.transfer_checklist_text}
+                    onChange={(e) => setForm((f) => ({ ...f, transfer_checklist_text: e.target.value }))}
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-[#702BE8]"
                   />
                 </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {DELIVERY_DURATION_PRESETS.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setForm((f) => ({ ...f, delivery_duration_ar: preset }))}
-                      className={`rounded-full px-2.5 py-1 text-[10.5px] font-bold transition ${
-                        form.delivery_duration_ar === preset
-                          ? 'bg-[#702BE8] text-white'
-                          : 'bg-white border border-[#702BE8]/20 text-[#4F20C7] hover:bg-[#EFEAFE]'
-                      }`}
-                    >
-                      {preset}
-                    </button>
-                  ))}
+
+                <div className="flex flex-wrap gap-4 rounded-xl bg-slate-50 p-3">
+                  {form.delivery_type === 'existing_live_project' ? (
+                    <>
+                      <span className="font-bold text-[#065F46]">✓ أصل فريد (يُباع مرة واحدة)</span>
+                      <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={form.is_sold}
+                          onChange={(e) => setForm((f) => ({ ...f, is_sold: e.target.checked }))}
+                        />
+                        <span>تم البيع (إغلاق الشراء)</span>
+                      </label>
+                    </>
+                  ) : (
+                    <>
+                      <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={form.is_unique_asset}
+                          onChange={(e) => setForm((f) => ({ ...f, is_unique_asset: e.target.checked }))}
+                        />
+                        <span>أصل فريد (مرة واحدة)</span>
+                      </label>
+                      <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={form.allow_multiple_qty}
+                          onChange={(e) => setForm((f) => ({ ...f, allow_multiple_qty: e.target.checked }))}
+                        />
+                        <span>السماح بكمية متعددة</span>
+                      </label>
+                      <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={form.is_sold}
+                          onChange={(e) => setForm((f) => ({ ...f, is_sold: e.target.checked }))}
+                        />
+                        <span>تم البيع</span>
+                      </label>
+                    </>
+                  )}
                 </div>
-                {!form.allow_setup_choice && (
-                  <label className="flex items-start gap-2 font-bold text-[#17183F] cursor-pointer pt-1">
-                    <input
-                      type="checkbox"
-                      checked={form.require_buyer_submission}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          require_buyer_submission: e.target.checked,
-                          post_purchase_instructions_ar:
-                            e.target.checked && !f.post_purchase_instructions_ar.trim()
-                              ? getDefaultPostPurchaseInstructions(f.delivery_type)
-                              : f.post_purchase_instructions_ar,
-                        }))
-                      }
-                      className="mt-0.5"
-                    />
-                    <span>طلب إرسال بيانات التجهيز من العميل بعد الدفع دائماً</span>
-                  </label>
-                )}
-                {(form.allow_setup_choice || form.require_buyer_submission) && (
-                  <label className="block font-bold text-[#17183F]">
-                    {form.allow_setup_choice
-                      ? 'تعليمات ما بعد الدفع (تظهر فقط لمن يختار التركيب الكامل)'
-                      : 'تعليمات ما بعد الدفع للعميل (مثل إنشاء Gmail جديد والدومين)'}
-                    <textarea
-                      rows={4}
-                      value={form.post_purchase_instructions_ar}
-                      onChange={(e) =>
-                        setForm((f) => ({ ...f, post_purchase_instructions_ar: e.target.value }))
-                      }
-                      placeholder="1. أنشئ حساب Gmail جديد مخصص للمشروع&#10;2. اكتب اسم الدومين المطلوب&#10;3. أرسل البيانات في النموذج بالأسفل..."
-                      className="mt-1 w-full rounded-xl border border-[#702BE8]/20 bg-white px-3 py-2 leading-relaxed outline-none focus:border-[#702BE8]"
-                    />
-                    <span className="mt-1 block text-[10.5px] font-semibold text-[#656583]">
-                      {form.allow_setup_choice
-                        ? 'تظهر هذه التعليمات فقط إذا اختار العميل «تركيب وتشغيل كامل». إذا اختار التحميل فقط لن تظهر له وسينتقل المشروع مباشرةً لصفحة التحميلات.'
-                        : 'تظهر هذه التعليمات بشكل خاص للعميل فقط بعد إتمام الدفع، ويصل رده مباشرة داخل قسم الطلبات في لوحة التحكم.'}
-                    </span>
-                  </label>
-                )}
               </div>
-            </>
+            </div>
           )}
 
           {editorTab === 'media' && (
             <div className="space-y-4">
               <div className="rounded-xl border border-slate-200 p-3 space-y-2">
-                <p className="font-black text-[#17183F]">الصورة المصغرة الرئيسية</p>
+                <div>
+                  <p className="font-black text-[#17183F]">الصورة الرئيسية للمنتج</p>
+                  <p className="text-[10.5px] font-semibold text-slate-500">
+                    تظهر تلقائياً في بطاقة المتجر وفي الغلاف العلوي لصفحة المنتج.
+                  </p>
+                </div>
                 <div className="flex items-center gap-3">
                   <img
                     src={form.thumbnail_url || '/images/miza-store.jpg'}
@@ -1482,7 +1713,12 @@ export function AdminProductsView({
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <p className="font-black text-[#17183F]">معرض الصور والفيديو ({media.length})</p>
+                  <div>
+                    <p className="font-black text-[#17183F]">معرض الصور والفيديو الإضافي ({media.length})</p>
+                    <p className="text-[10.5px] font-semibold text-slate-500">
+                      لقطات شاشة إضافية تظهر أسفل الغلاف الرئيسي (اختياري).
+                    </p>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setMedia((m) => [...m, { media_type: 'image', url: '', caption_ar: '' }])}

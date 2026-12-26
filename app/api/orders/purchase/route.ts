@@ -128,13 +128,18 @@ export async function POST(req: NextRequest) {
     const prod = productById.get(item.product_id);
     const cfg = deliveryConfigMap[item.product_id];
     const effectiveQty = prod?.allow_multiple_qty ? item.quantity : 1;
-    const allowChoice = Boolean(cfg?.allow_setup_choice);
+    const allowChoice =
+      prod?.delivery_type !== 'existing_live_project' && Boolean(cfg?.allow_setup_choice);
     const defaultRequiresOnboarding = prod
-      ? (cfg?.require_buyer_submission ?? isOnboardingRequiredByDefault(prod.delivery_type))
+      ? prod.delivery_type === 'existing_live_project'
+        ? true
+        : (cfg?.require_buyer_submission ?? isOnboardingRequiredByDefault(prod.delivery_type))
       : false;
 
     let choice: FulfillmentChoice;
-    if (allowChoice) {
+    if (prod?.delivery_type === 'existing_live_project') {
+      choice = 'full_setup';
+    } else if (allowChoice) {
       choice = item.fulfillment_choice === 'full_setup' ? 'full_setup' : 'download_only';
     } else {
       choice = defaultRequiresOnboarding ? 'full_setup' : 'download_only';

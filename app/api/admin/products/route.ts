@@ -146,20 +146,36 @@ export async function POST(req: NextRequest) {
     .single();
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
+  const isExistingProject = data.delivery_type === 'existing_live_project';
+  const normalizedAllowChoice = !isExistingProject && Boolean(allow_setup_choice);
+  const normalizedDownloadDur =
+    download_duration_ar?.trim() ||
+    (data.delivery_type === 'full_source_package'
+      ? data.instant_delivery
+        ? 'تسليم فوري بعد الدفع'
+        : 'خلال 24 ساعة عمل'
+      : '');
+  const normalizedDeliveryDur = isExistingProject
+    ? delivery_duration_ar?.trim() || 'خلال 3 - 5 أيام عمل'
+    : normalizedAllowChoice && data.delivery_type === 'full_source_package'
+      ? normalizedDownloadDur
+      : delivery_duration_ar?.trim() || '';
+
   await saveProductDeliveryConfigEntry(
     auth.supabase,
     data.id,
     {
-      delivery_duration_ar: delivery_duration_ar ?? '',
+      delivery_duration_ar: normalizedDeliveryDur,
       post_purchase_instructions_ar: post_purchase_instructions_ar ?? '',
-      require_buyer_submission:
-        require_buyer_submission ?? isOnboardingRequiredByDefault(data.delivery_type),
-      allow_setup_choice: Boolean(allow_setup_choice),
-      setup_price_lyd: setup_price_lyd ?? 0,
-      setup_title_ar: setup_title_ar ?? '',
-      setup_duration_ar: setup_duration_ar ?? '',
-      download_title_ar: download_title_ar ?? '',
-      download_duration_ar: download_duration_ar ?? '',
+      require_buyer_submission: isExistingProject
+        ? true
+        : (require_buyer_submission ?? isOnboardingRequiredByDefault(data.delivery_type)),
+      allow_setup_choice: normalizedAllowChoice,
+      setup_price_lyd: normalizedAllowChoice ? (setup_price_lyd ?? 0) : 0,
+      setup_title_ar: normalizedAllowChoice ? (setup_title_ar ?? '') : '',
+      setup_duration_ar: normalizedAllowChoice ? (setup_duration_ar ?? '') : '',
+      download_title_ar: normalizedAllowChoice ? (download_title_ar ?? '') : '',
+      download_duration_ar: normalizedAllowChoice ? normalizedDownloadDur : '',
     },
     auth.userId
   );
@@ -255,19 +271,34 @@ export async function PATCH(req: NextRequest) {
     download_title_ar !== undefined ||
     download_duration_ar !== undefined
   ) {
+    const isExistingProject = data?.delivery_type === 'existing_live_project';
+    const nextAllowChoice = isExistingProject ? false : allow_setup_choice;
+    const syncedDeliveryDur =
+      nextAllowChoice && data?.delivery_type === 'full_source_package' && download_duration_ar
+        ? download_duration_ar
+        : delivery_duration_ar;
+
     await saveProductDeliveryConfigEntry(
       auth.supabase,
       id,
       {
-        ...(delivery_duration_ar !== undefined
-          ? { delivery_duration_ar: delivery_duration_ar ?? '' }
+        ...(syncedDeliveryDur !== undefined
+          ? { delivery_duration_ar: syncedDeliveryDur ?? '' }
           : {}),
         ...(post_purchase_instructions_ar !== undefined
           ? { post_purchase_instructions_ar: post_purchase_instructions_ar ?? '' }
           : {}),
-        ...(require_buyer_submission !== undefined ? { require_buyer_submission } : {}),
-        ...(allow_setup_choice !== undefined ? { allow_setup_choice } : {}),
-        ...(setup_price_lyd !== undefined ? { setup_price_lyd } : {}),
+        ...(isExistingProject
+          ? { require_buyer_submission: true }
+          : require_buyer_submission !== undefined
+            ? { require_buyer_submission }
+            : {}),
+        ...(nextAllowChoice !== undefined ? { allow_setup_choice: nextAllowChoice } : {}),
+        ...(isExistingProject
+          ? { setup_price_lyd: 0 }
+          : setup_price_lyd !== undefined
+            ? { setup_price_lyd }
+            : {}),
         ...(setup_title_ar !== undefined ? { setup_title_ar: setup_title_ar ?? '' } : {}),
         ...(setup_duration_ar !== undefined
           ? { setup_duration_ar: setup_duration_ar ?? '' }

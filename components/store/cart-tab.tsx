@@ -192,14 +192,17 @@ export function CartTab() {
       <div className="space-y-3">
         {cart.map(({ product, quantity, fulfillmentChoice, setupPriceLyd }) => {
           const choiceMeta = resolveProductSetupChoiceMeta(product, deliveryMeta);
-          const isSetup = fulfillmentChoice === 'full_setup';
-          const isDownloadOnly = fulfillmentChoice === 'download_only';
+          const isExistingLive = product.delivery_type === 'existing_live_project';
+          const isSetup = !isExistingLive && fulfillmentChoice === 'full_setup';
+          const isDownloadOnly = !isExistingLive && fulfillmentChoice === 'download_only';
           const lineExtra = isSetup ? Math.max(0, Number(setupPriceLyd ?? 0)) : 0;
-          const lineDuration = isSetup
-            ? choiceMeta.setupDurationAr
-            : isDownloadOnly
-              ? choiceMeta.downloadDurationAr
-              : resolveEffectiveDeliveryDuration(product, deliveryMeta);
+          const lineDuration = isExistingLive
+            ? resolveEffectiveDeliveryDuration(product, deliveryMeta)
+            : isSetup
+              ? choiceMeta.setupDurationAr
+              : isDownloadOnly
+                ? choiceMeta.downloadDurationAr
+                : resolveEffectiveDeliveryDuration(product, deliveryMeta);
           return (
           <div
             key={product.id}

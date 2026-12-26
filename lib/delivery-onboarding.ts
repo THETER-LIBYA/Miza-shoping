@@ -360,9 +360,19 @@ export function resolveEffectiveDeliveryDuration(
   deliveryMetaMap?: Record<string, PublicProductDeliveryMeta>
 ): string {
   const fromMeta = deliveryMetaMap?.[product.id]?.delivery_duration_ar?.trim();
-  if (fromMeta) return fromMeta;
+  if (fromMeta) {
+    if (product.delivery_type === 'existing_live_project' && fromMeta.includes('فوري')) {
+      return getDefaultDeliveryDuration(product.delivery_type, false);
+    }
+    return fromMeta;
+  }
   const fromProduct = product.delivery_duration_ar?.trim();
-  if (fromProduct) return fromProduct;
+  if (fromProduct) {
+    if (product.delivery_type === 'existing_live_project' && fromProduct.includes('فوري')) {
+      return getDefaultDeliveryDuration(product.delivery_type, false);
+    }
+    return fromProduct;
+  }
   return getDefaultDeliveryDuration(product.delivery_type, product.instant_delivery);
 }
 
@@ -370,9 +380,11 @@ export function resolveRequiresBuyerSubmission(
   product: { id: string; delivery_type: DeliveryType; require_buyer_submission?: boolean },
   deliveryMetaMap?: Record<string, PublicProductDeliveryMeta>
 ): boolean {
+  if (product.delivery_type === 'existing_live_project') {
+    return true;
+  }
   const fromMeta = deliveryMetaMap?.[product.id];
   if (fromMeta !== undefined) {
-    // When a product offers a choice, instructions only apply if the buyer chooses 'full_setup'.
     return Boolean(fromMeta.require_buyer_submission);
   }
   if (typeof product.require_buyer_submission === 'boolean') return product.require_buyer_submission;
@@ -402,17 +414,25 @@ export function resolveProductSetupChoiceMeta(
   downloadDurationAr: string;
 } {
   const meta = deliveryMetaMap?.[product.id];
-  const allowSetupChoice = Boolean(meta?.allow_setup_choice ?? product.allow_setup_choice);
-  const setupPriceLyd = clampNonNegativeMoney(meta?.setup_price_lyd ?? product.setup_price_lyd ?? 0);
+  // Existing live projects ALWAYS require full setup & ownership transfer — never download-only.
+  const allowSetupChoice =
+    product.delivery_type !== 'existing_live_project' &&
+    Boolean(meta?.allow_setup_choice ?? product.allow_setup_choice);
+  const setupPriceLyd = allowSetupChoice
+    ? clampNonNegativeMoney(meta?.setup_price_lyd ?? product.setup_price_lyd ?? 0)
+    : 0;
   const downloadTitleAr =
     (meta?.download_title_ar || product.download_title_ar || '').trim() || DEFAULT_DOWNLOAD_TITLE_AR;
   const downloadDurationAr =
     (meta?.download_duration_ar || product.download_duration_ar || '').trim() ||
-    DEFAULT_DOWNLOAD_DURATION_AR;
+    (product.delivery_type === 'full_source_package'
+      ? getDefaultDeliveryDuration('full_source_package', product.instant_delivery ?? true)
+      : DEFAULT_DOWNLOAD_DURATION_AR);
   const setupTitleAr =
     (meta?.setup_title_ar || product.setup_title_ar || '').trim() || DEFAULT_SETUP_TITLE_AR;
+  const rawMetaDur = (meta?.delivery_duration_ar || product.delivery_duration_ar || '').trim();
   const setupDurationAr =
-    (meta?.setup_duration_ar || product.setup_duration_ar || meta?.delivery_duration_ar || product.delivery_duration_ar || '').trim() ||
+    (meta?.setup_duration_ar || product.setup_duration_ar || (rawMetaDur && !rawMetaDur.includes('فوري') ? rawMetaDur : '')).trim() ||
     DEFAULT_SETUP_DURATION_AR;
 
   return {
@@ -423,4 +443,30 @@ export function resolveProductSetupChoiceMeta(
     downloadTitleAr,
     downloadDurationAr,
   };
+}
+
+export function resolveStorefrontCardDuration(
+  product: {
+    id: string;
+    delivery_type: DeliveryType;
+    instant_delivery?: boolean;
+    delivery_duration_ar?: string | null;
+    allow_setup_choice?: boolean;
+    setup_price_lyd?: number;
+    setup_title_ar?: string | null;
+    setup_duration_ar?: string | null;
+    download_title_ar?: string | null;
+    download_duration_ar?: string | null;
+  },
+  deliveryMetaMap?: Record<string, PublicProductDeliveryMeta>
+): string {
+  if (product.delivery_type === 'existing_live_project') {
+    return resolveEffectiveDeliveryDuration(product, deliveryMetaMap);
+  }
+  const choiceMeta = resolveProductSetupChoiceMeta(product, deliveryMetaMap);
+  if (choiceMeta.allowSetupChoice) {
+    // Card displays the base price, so display the matching base option duration.
+    return choiceMeta.downloadDurationAr;
+  }
+  return resolveEffectiveDeliveryDuration(product, deliveryMetaMap);
 }
