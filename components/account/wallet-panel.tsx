@@ -60,6 +60,9 @@ export function WalletPanel() {
     refreshUserData,
     showToast,
     storeSettings,
+    isInternational,
+    lydPerUsd,
+    formatPrice,
   } = useStore();
   const minTopup = storeSettings.payments.topup_min_lyd;
   const maxTopup = storeSettings.payments.topup_max_lyd;
@@ -263,10 +266,17 @@ export function WalletPanel() {
       <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[#702BE8] via-[#5321CC] to-[#3999F5] p-5 text-white shadow-[0_18px_36px_-14px_rgba(79,32,199,0.5)]">
         <div className="flex items-start justify-between">
           <div>
-            <p className="text-xs font-semibold text-white/80">الرصيد المتاح (LYD)</p>
+            <p className="text-xs font-semibold text-white/80">
+              {isInternational ? 'الرصيد المتاح (USD)' : 'الرصيد المتاح (LYD)'}
+            </p>
             <h2 className="mt-1 text-3xl font-black tabular-nums">
-              {formatLYD(wallet?.balance ?? 0)}
+              {formatPrice(wallet?.balance ?? 0)}
             </h2>
+            {isInternational && (
+              <p className="mt-0.5 text-[10.5px] font-semibold text-white/75 tabular-nums">
+                يعادل {formatLYD(wallet?.balance ?? 0)} · سعر الصرف 1$ = {lydPerUsd} د.ل
+              </p>
+            )}
           </div>
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/18 backdrop-blur-md">
             <Wallet className="h-6 w-6 text-white" />
@@ -277,53 +287,78 @@ export function WalletPanel() {
           <div>
             <p className="text-white/75">إجمالي الإيداعات</p>
             <p className="mt-0.5 text-sm font-extrabold tabular-nums">
-              {formatLYD(wallet?.total_deposited ?? 0)}
+              {formatPrice(wallet?.total_deposited ?? 0)}
             </p>
           </div>
           <div>
             <p className="text-white/75">إجمالي المشتريات</p>
             <p className="mt-0.5 text-sm font-extrabold tabular-nums">
-              {formatLYD(wallet?.total_spent ?? 0)}
+              {formatPrice(wallet?.total_spent ?? 0)}
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            if (!user) {
-              setAuthModalOpen(true);
-              return;
-            }
-            setGatewayMsg(null);
-            setTopupOpen(true);
-          }}
-          className="mt-4 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-white text-sm font-extrabold text-[#4F20C7] shadow-md transition active:scale-[0.98]"
-        >
-          <Plus className="h-4 w-4" />
-          <span>شحن المحفظة إلكترونياً</span>
-        </button>
+        {isInternational ? (
+          usdtConfig.enabled ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (!user) {
+                  setAuthModalOpen(true);
+                  return;
+                }
+                setUsdtOpen(true);
+              }}
+              className="mt-4 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-white text-sm font-extrabold text-[#4F20C7] shadow-md transition active:scale-[0.98]"
+            >
+              <Coins className="h-4 w-4" />
+              <span>شحن المحفظة عبر USDT (TRC20 / BEP20)</span>
+            </button>
+          ) : (
+            <p className="mt-4 rounded-2xl bg-white/15 px-3 py-2.5 text-center text-xs font-bold text-white/95">
+              خدمة الشحن عبر USDT غير متاحة مؤقتاً. تواصل مع الدعم المباشر.
+            </p>
+          )
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                if (!user) {
+                  setAuthModalOpen(true);
+                  return;
+                }
+                setGatewayMsg(null);
+                setTopupOpen(true);
+              }}
+              className="mt-4 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-white text-sm font-extrabold text-[#4F20C7] shadow-md transition active:scale-[0.98]"
+            >
+              <Plus className="h-4 w-4" />
+              <span>شحن المحفظة إلكترونياً</span>
+            </button>
 
-        {usdtConfig.enabled && (
-          <button
-            type="button"
-            onClick={() => {
-              if (!user) {
-                setAuthModalOpen(true);
-                return;
-              }
-              setUsdtOpen(true);
-            }}
-            className="mt-2.5 flex min-h-[42px] w-full items-center justify-center gap-2 rounded-2xl border border-white/35 bg-white/15 text-xs font-extrabold text-white backdrop-blur-sm transition hover:bg-white/25 active:scale-[0.98]"
-          >
-            <Coins className="h-4 w-4" />
-            <span>شحن مبلغ كبير (USDT · TRON / BNB)</span>
-          </button>
+            {usdtConfig.enabled && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!user) {
+                    setAuthModalOpen(true);
+                    return;
+                  }
+                  setUsdtOpen(true);
+                }}
+                className="mt-2.5 flex min-h-[42px] w-full items-center justify-center gap-2 rounded-2xl border border-white/35 bg-white/15 text-xs font-extrabold text-white backdrop-blur-sm transition hover:bg-white/25 active:scale-[0.98]"
+              >
+                <Coins className="h-4 w-4" />
+                <span>شحن مبلغ كبير (USDT · TRON / BNB)</span>
+              </button>
+            )}
+          </>
         )}
       </div>
 
-      {/* Electronic Top-Up Availability Notice */}
-      {!status.mypayConfigured && (
+      {/* Electronic Top-Up Availability Notice (Libya only) */}
+      {!isInternational && !status.mypayConfigured && (
         <div className="flex items-start gap-2.5 rounded-2xl bg-[#FEF3C7] border border-[#F59E0B]/30 p-3.5 text-xs text-[#78350F]">
           <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-[#D97706]" />
           <div>
@@ -403,7 +438,7 @@ export function WalletPanel() {
                     </p>
                     <p className="text-[10px] font-bold text-[#4F20C7] tabular-nums mt-0.5">
                       {req.status === 'approved' ? 'المُضاف: ' : 'التقديري: '}
-                      {formatLYD(req.credited_lyd ?? req.estimated_lyd)}
+                      {formatPrice(req.credited_lyd ?? req.estimated_lyd)}
                     </p>
                     <p className="text-[10px] text-[#656583] mt-0.5 truncate" dir="ltr">
                       Tx: {req.tx_hash}
@@ -432,7 +467,7 @@ export function WalletPanel() {
         <h3 className="text-sm font-black text-[#17183F] mb-3">سجل الحركات المالية</h3>
         {!user ? (
           <p className="text-xs text-[#656583] py-4 text-center">
-            سجّل دخولك برقم الهاتف لعرض رصيدك وسجل معاملاتك المالية الحقيقية.
+            سجّل دخولك لعرض رصيدك وسجل معاملاتك المالية الحقيقية.
           </p>
         ) : ledger.length === 0 ? (
           <p className="text-xs text-[#656583] py-6 text-center">
@@ -477,10 +512,10 @@ export function WalletPanel() {
                     }`}
                   >
                     {tx.direction === 'credit' ? '+' : '-'}
-                    {formatLYD(tx.amount)}
+                    {formatPrice(tx.amount)}
                   </p>
                   <p className="text-[10px] text-[#656583]">
-                    بعد الحركة: {formatLYD(tx.balance_after)}
+                    بعد الحركة: {formatPrice(tx.balance_after)}
                   </p>
                 </div>
               </button>
@@ -514,8 +549,8 @@ export function WalletPanel() {
               </div>
               <div className="space-y-2 rounded-2xl bg-[#F7F3FD] p-3.5 tabular-nums">
                 <div className="flex justify-between"><span className="text-[#656583]">النوع</span><span className="font-bold">{tx.tx_type}</span></div>
-                <div className="flex justify-between"><span className="text-[#656583]">المبلغ</span><span className="font-black text-[#4F20C7]">{formatLYD(tx.amount)}</span></div>
-                <div className="flex justify-between"><span className="text-[#656583]">الرصيد بعد الحركة</span><span className="font-bold">{formatLYD(tx.balance_after)}</span></div>
+                <div className="flex justify-between"><span className="text-[#656583]">المبلغ</span><span className="font-black text-[#4F20C7]">{formatPrice(tx.amount)}{isInternational ? ` (${formatLYD(tx.amount)})` : ''}</span></div>
+                <div className="flex justify-between"><span className="text-[#656583]">الرصيد بعد الحركة</span><span className="font-bold">{formatPrice(tx.balance_after)}</span></div>
                 <div className="flex justify-between"><span className="text-[#656583]">المرجع</span><span className="font-mono text-[11px]">{tx.reference_key}</span></div>
                 <div className="flex justify-between"><span className="text-[#656583]">المصدر</span><span className="font-bold">{tx.source}</span></div>
                 <div className="flex justify-between"><span className="text-[#656583]">التاريخ</span><span className="font-bold">{formatArabicDate(tx.created_at)}</span></div>
@@ -525,8 +560,8 @@ export function WalletPanel() {
         );
       })()}
 
-      {/* Top-Up Bottom Sheet */}
-      {topupOpen && (
+      {/* Top-Up Bottom Sheet (Libya local methods only) */}
+      {!isInternational && topupOpen && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-[#17183F]/50 backdrop-blur-sm sm:items-center sm:p-4"
           onClick={() => setTopupOpen(false)}
@@ -650,6 +685,7 @@ export function WalletPanel() {
         open={usdtOpen}
         config={usdtConfig}
         accessToken={accessToken}
+        isInternational={isInternational}
         onClose={() => setUsdtOpen(false)}
         onSubmitted={(req) => {
           setUsdtRequests((prev) => [req, ...prev]);

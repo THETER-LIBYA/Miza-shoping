@@ -10,6 +10,34 @@ export function formatLYD(amount: number): string {
   return `${decPart ? `${formattedInt}.${decPart}` : formattedInt} د.ل`;
 }
 
+export function convertLydToUsd(amountLyd: number, lydPerUsd = 6.0): number {
+  const raw = Number.isFinite(amountLyd) ? amountLyd : 0;
+  const safeRate = Number.isFinite(lydPerUsd) && lydPerUsd > 0 ? lydPerUsd : 6.0;
+  const converted = raw / safeRate;
+  return Object.is(converted, -0) ? 0 : converted;
+}
+
+export function formatUSD(amountUsd: number): string {
+  const raw = Number.isFinite(amountUsd) ? amountUsd : 0;
+  const num = Object.is(raw, -0) ? 0 : raw;
+  const hasDecimals = Math.abs(num - Math.round(num)) > 0.009;
+  const fixed = hasDecimals ? num.toFixed(2) : String(Math.round(num));
+  const [intPart, decPart] = fixed.split('.');
+  const formattedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return `$${decPart ? `${formattedInt}.${decPart}` : formattedInt}`;
+}
+
+export function formatMoneyByCurrency(
+  amountLyd: number,
+  currency: 'LYD' | 'USD',
+  lydPerUsd = 6.0
+): string {
+  if (currency === 'USD') {
+    return formatUSD(convertLydToUsd(amountLyd, lydPerUsd));
+  }
+  return formatLYD(amountLyd);
+}
+
 export function calcDiscountPercent(price: number, original?: number | null): number {
   if (!original || original <= price || original <= 0) return 0;
   return Math.round(((original - price) / original) * 100);

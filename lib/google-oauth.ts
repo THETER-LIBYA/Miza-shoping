@@ -1,69 +1,10 @@
 import crypto from 'node:crypto';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { NextResponse } from 'next/server';
 
 export const GOOGLE_STATE_COOKIE = 'zx_google_state_nonce';
-const STATE_TTL_MS = 10 * 60 * 1000;
-const STATE_MAX_ENTRIES = 1000;
-const HANDOFF_TTL_MS = 60 * 1000;
-const HANDOFF_MAX_ENTRIES = 500;
-
-interface GoogleOAuthStateRecord {
-  nonceHash: string;
-  codeVerifier: string;
-  expiresAt: number;
-}
-
-export interface GoogleOAuthHandoffRecord {
-  access_token: string;
-  refresh_token: string;
-  expires_in: number;
-  expires_at?: number;
-  is_new_user: boolean;
-  needs_profile_completion: boolean;
-  user: {
-    id: string;
-    phone: string;
-    full_name: string;
-    email: string;
-  };
-  expiresAt: number;
-}
-
-declare global {
-  var __zxGoogleOAuthStates: Map<string, GoogleOAuthStateRecord> | undefined;
-  var __zxGoogleOAuthHandoffs: Map<string, GoogleOAuthHandoffRecord> | undefined;
-}
-
-function getStateStore(): Map<string, GoogleOAuthStateRecord> {
-  if (!globalThis.__zxGoogleOAuthStates) {
-    globalThis.__zxGoogleOAuthStates = new Map();
-  }
-  return globalThis.__zxGoogleOAuthStates;
-}
-
-function getHandoffStore(): Map<string, GoogleOAuthHandoffRecord> {
-  if (!globalThis.__zxGoogleOAuthHandoffs) {
-    globalThis.__zxGoogleOAuthHandoffs = new Map();
-  }
-  return globalThis.__zxGoogleOAuthHandoffs;
-}
-
-function sweepExpired<T extends { expiresAt: number }>(
-  map: Map<string, T>,
-  maxEntries: number
-): void {
-  const now = Date.now();
-  for (const [k, v] of map.entries()) {
-    if (v.expiresAt <= now) {
-      map.delete(k);
-    }
-  }
-  while (map.size >= maxEntries) {
-    const oldestKey = map.keys().next().value;
-    if (!oldestKey) break;
-    map.delete(oldestKey);
-  }
-}
+const STATE_TTL_SECONDS = 10 * 60;
+const HANDOFF_TTL_SECONDS = 60;
 
 function sha256Hex(value: string): string {
   return crypto.createHash('sha256').update(value).digest('hex');
@@ -89,19 +30,38 @@ export function getGoogleClientCredentials(): { clientId: string; clientSecret: 
   return { clientId, clientSecret };
 }
 
-export function getGoogleAppUrl(): string {
-  const raw =
-    process.env.APP_URL?.trim() ||
-    process.env.APP_BASE_URL?.trim() ||
-    'http://localhost:3000';
-  const candidate = raw && raw !== 'MY_APP_URL' && /^https?:\/\//i.test(raw)
-    ? raw
-    : 'http://localhost:3000';
-  return candidate.replace(/\/+$/, '');
+export function getGoogleAppUrl(): string | null {
+  const candidates = [process.env.APP_URL, process.env.APP_BASE_URL];
+  for (const raw of candidates) {
+    const trimmed = raw?.trim();
+    if (!trimmed || trimmed === 'MY_APP_URL') continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        // Never allow silent localhost fallback in production deployments (e.g. Vercel).
+        if (
+          process.env.NODE_ENV === 'production' &&
+          (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+        ) {
+          continue;
+        }
+        return parsed.origin.replace(/\/+$/, '');
+      }
+    } catch {
+      // ignore invalid URL candidate
+    }
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    return null;
+  }
+  return 'http://localhost:3000';
 }
 
-export function getGoogleRedirectUri(): string {
-  return `${getGoogleAppUrl()}/auth/callback`;
+export function getGoogleRedirectUri(): string | null {
+  const base = getGoogleAppUrl();
+  if (!base) return null;
+  return `${base}/auth/callback`;
 }
 
 export function buildGoogleStateCookieHeader(value: string, maxAgeSeconds: number): string {
@@ -113,14 +73,17 @@ export function clearGoogleStateCookie(res: NextResponse): void {
   res.headers.append('Set-Cookie', buildGoogleStateCookieHeader('', 0));
 }
 
-export function createGoogleOAuthState(): {
-  state: string;
-  nonce: string;
-  codeChallenge: string;
-} {
-  const store = getStateStore();
-  sweepExpired(store, STATE_MAX_ENTRIES);
-
+/**
+ * Persists a single-use CSRF state + PKCE verifier inside the RLS-locked `public.auth_challenges` table
+ * so Vercel Serverless / multi-instance deployments share state reliably without in-memory Maps.
+ */
+export async function createGoogleOAuthState(
+  supabaseAdmin: SupabaseClient,
+  ipHash: string | null
+): Promise<
+  | { ok: true; state: string; nonce: string; codeChallenge: string }
+  | { ok: false; error: string }
+> {
   const state = crypto.randomBytes(24).toString('base64url');
   const nonce = crypto.randomBytes(24).toString('base64url');
   const codeVerifier = crypto.randomBytes(32).toString('base64url');
@@ -129,67 +92,157 @@ export function createGoogleOAuthState(): {
     .update(codeVerifier)
     .digest('base64url');
 
-  store.set(state, {
-    nonceHash: sha256Hex(nonce),
-    codeVerifier,
-    expiresAt: Date.now() + STATE_TTL_MS,
+  const stateHash = sha256Hex(state);
+  const nonceHash = sha256Hex(nonce);
+  const challenge = `oauth_state:${stateHash}:${nonceHash}:${codeVerifier}`;
+  const expiresAt = new Date(Date.now() + STATE_TTL_SECONDS * 1000).toISOString();
+
+  const { error } = await supabaseAdmin.from('auth_challenges').insert({
+    user_id: null,
+    challenge,
+    purpose: 'login',
+    ip_hash: ipHash,
+    expires_at: expiresAt,
+    consumed_at: null,
   });
 
-  return { state, nonce, codeChallenge };
+  if (error) {
+    return {
+      ok: false,
+      error: 'تعذر تجهيز جلسة التحقق مع Google حالياً. يرجى المحاولة لاحقاً.',
+    };
+  }
+
+  return { ok: true, state, nonce, codeChallenge };
 }
 
-export function consumeGoogleOAuthState(
+/**
+ * Atomically consumes a Google OAuth state row (`consumed_at IS NULL`) to block concurrent replay attacks.
+ */
+export async function consumeGoogleOAuthState(
+  supabaseAdmin: SupabaseClient,
   state: string | null | undefined,
   cookieNonce: string | null | undefined
-): { codeVerifier: string } | null {
-  if (!state || !cookieNonce) return null;
+): Promise<{ codeVerifier: string } | null> {
+  if (!state || !cookieNonce || state.length < 16 || state.length > 128) return null;
 
-  const store = getStateStore();
-  const record = store.get(state);
-  store.delete(state);
+  const stateHash = sha256Hex(state);
+  const nowIso = new Date().toISOString();
 
-  if (!record || record.expiresAt <= Date.now()) {
+  const { data: row, error } = await supabaseAdmin
+    .from('auth_challenges')
+    .update({ consumed_at: nowIso })
+    .eq('purpose', 'login')
+    .like('challenge', `oauth_state:${stateHash}:%`)
+    .is('consumed_at', null)
+    .select('id, challenge, expires_at')
+    .maybeSingle();
+
+  if (error || !row || typeof row.challenge !== 'string') {
     return null;
   }
 
-  const providedHash = sha256Hex(cookieNonce);
-  if (!safeDigestEqual(record.nonceHash, providedHash)) {
+  const expiresMs = new Date(row.expires_at).getTime();
+  if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
     return null;
   }
 
-  return { codeVerifier: record.codeVerifier };
+  const parts = row.challenge.split(':');
+  if (parts.length !== 4 || parts[0] !== 'oauth_state') {
+    return null;
+  }
+  const [, storedStateHash, storedNonceHash, codeVerifier] = parts;
+  if (!storedStateHash || !storedNonceHash || !codeVerifier) {
+    return null;
+  }
+  if (!safeDigestEqual(storedStateHash, stateHash)) {
+    return null;
+  }
+
+  const providedNonceHash = sha256Hex(cookieNonce);
+  if (!safeDigestEqual(storedNonceHash, providedNonceHash)) {
+    return null;
+  }
+
+  return { codeVerifier };
 }
 
-export function createGoogleOAuthHandoff(
-  payload: Omit<GoogleOAuthHandoffRecord, 'expiresAt'>
-): string {
-  const store = getHandoffStore();
-  sweepExpired(store, HANDOFF_MAX_ENTRIES);
-
+/**
+ * Stores ONLY a short-lived hashed single-use handoff bound to `user_id` (60s TTL).
+ * Zero access tokens or refresh tokens are ever written to `auth_challenges`.
+ */
+export async function createGoogleOAuthHandoff(
+  supabaseAdmin: SupabaseClient,
+  params: {
+    userId: string;
+    isNewUser: boolean;
+    needsProfileCompletion: boolean;
+    ipHash: string | null;
+  }
+): Promise<string | null> {
   const handoff = crypto.randomBytes(32).toString('base64url');
-  store.set(handoff, {
-    ...payload,
-    expiresAt: Date.now() + HANDOFF_TTL_MS,
+  const handoffHash = sha256Hex(handoff);
+  const challenge = `oauth_handoff:${handoffHash}:${params.isNewUser ? '1' : '0'}:${params.needsProfileCompletion ? '1' : '0'}`;
+  const expiresAt = new Date(Date.now() + HANDOFF_TTL_SECONDS * 1000).toISOString();
+
+  const { error } = await supabaseAdmin.from('auth_challenges').insert({
+    user_id: params.userId,
+    challenge,
+    purpose: 'login',
+    ip_hash: params.ipHash,
+    expires_at: expiresAt,
+    consumed_at: null,
   });
+
+  if (error) return null;
   return handoff;
 }
 
-export function consumeGoogleOAuthHandoff(
+export async function consumeGoogleOAuthHandoff(
+  supabaseAdmin: SupabaseClient,
   handoff: string | null | undefined
-): Omit<GoogleOAuthHandoffRecord, 'expiresAt'> | null {
+): Promise<{
+  userId: string;
+  isNewUser: boolean;
+  needsProfileCompletion: boolean;
+} | null> {
   if (!handoff || handoff.length < 20 || handoff.length > 128) return null;
 
-  const store = getHandoffStore();
-  const record = store.get(handoff);
-  store.delete(handoff);
+  const handoffHash = sha256Hex(handoff);
+  const nowIso = new Date().toISOString();
 
-  if (!record || record.expiresAt <= Date.now()) {
+  const { data: row, error } = await supabaseAdmin
+    .from('auth_challenges')
+    .update({ consumed_at: nowIso })
+    .eq('purpose', 'login')
+    .like('challenge', `oauth_handoff:${handoffHash}:%`)
+    .is('consumed_at', null)
+    .select('id, user_id, challenge, expires_at')
+    .maybeSingle();
+
+  if (error || !row || !row.user_id || typeof row.challenge !== 'string') {
     return null;
   }
 
-  const { expiresAt: _unused, ...rest } = record;
-  void _unused;
-  return rest;
+  const expiresMs = new Date(row.expires_at).getTime();
+  if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
+    return null;
+  }
+
+  const parts = row.challenge.split(':');
+  if (parts.length !== 4 || parts[0] !== 'oauth_handoff') {
+    return null;
+  }
+  const [, storedHash, isNewFlag, needsProfileFlag] = parts;
+  if (!storedHash || !safeDigestEqual(storedHash, handoffHash)) {
+    return null;
+  }
+
+  return {
+    userId: String(row.user_id),
+    isNewUser: isNewFlag === '1',
+    needsProfileCompletion: needsProfileFlag === '1',
+  };
 }
 
 export type GoogleCallbackPayload =

@@ -9,7 +9,7 @@ import {
   resolveProductSetupChoiceMeta,
   resolveStorefrontCardDuration,
 } from '@/lib/delivery-onboarding';
-import { calcDiscountPercent, formatLYD, getDeliveryTypeMeta } from '@/lib/format';
+import { calcDiscountPercent, getDeliveryTypeMeta } from '@/lib/format';
 
 const BADGE_TONES: Record<string, string> = {
   purple: 'bg-gradient-to-l from-[#702BE8] to-[#984DFF] text-white',
@@ -20,7 +20,7 @@ const BADGE_TONES: Record<string, string> = {
 };
 
 export function ProductCard({ product }: { product: Product }) {
-  const { deliveryMeta: deliveryMetaMap, storeSettings } = useStore();
+  const { deliveryMeta: deliveryMetaMap, storeSettings, formatPrice } = useStore();
   const reviewsEnabled = storeSettings.features.reviews_enabled;
   const discount = calcDiscountPercent(product.price_lyd, product.original_price_lyd);
   const badgeClass = BADGE_TONES[product.badge_tone ?? 'purple'] ?? BADGE_TONES.purple;
@@ -95,11 +95,11 @@ export function ProductCard({ product }: { product: Product }) {
         {/* Price row */}
         <div className="mt-1.5 flex items-baseline gap-1.5 tabular-nums">
           <span className="text-[15.5px] sm:text-[17px] font-black text-[#5B24DC]">
-            {formatLYD(product.price_lyd)}
+            {formatPrice(product.price_lyd)}
           </span>
           {product.original_price_lyd && product.original_price_lyd > product.price_lyd && (
             <span className="text-[10.5px] font-semibold text-[#8A8AA6] line-through">
-              {formatLYD(product.original_price_lyd)}
+              {formatPrice(product.original_price_lyd)}
             </span>
           )}
         </div>

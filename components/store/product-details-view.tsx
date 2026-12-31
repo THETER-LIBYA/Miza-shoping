@@ -45,7 +45,6 @@ import {
 import {
   calcDiscountPercent,
   formatArabicDate,
-  formatLYD,
   getDeliveryTypeMeta,
   isSafeHttpUrl,
 } from '@/lib/format';
@@ -178,6 +177,7 @@ export function ProductDetailsView({
     setActiveTab,
     setAuthModalOpen,
     showToast,
+    formatPrice,
   } = useStore();
   const reviewsEnabled = storeSettings.features.reviews_enabled;
 
@@ -601,7 +601,7 @@ export function ProductDetailsView({
 
                   <div className="flex flex-wrap items-center gap-2.5 tabular-nums">
                     <span className="inline-flex items-center justify-center rounded-full bg-gradient-to-l from-[#6F2BE8] to-[#944BF8] px-5 py-2 text-[18px] sm:text-[21px] font-black leading-none text-white shadow-[0_10px_22px_-6px_rgba(112,43,232,0.52)] whitespace-nowrap">
-                      {formatLYD(displayPriceLyd)}
+                      {formatPrice(displayPriceLyd)}
                     </span>
 
                     {discount > 0 && effectiveSetupFee === 0 && (
@@ -612,14 +612,14 @@ export function ProductDetailsView({
 
                     {effectiveSetupFee > 0 && (
                       <span className="rounded-full bg-[#EFEAFE] px-2.5 py-1 text-[10.5px] font-extrabold text-[#4F20C7] whitespace-nowrap">
-                        يشمل التركيب (+{formatLYD(effectiveSetupFee)})
+                        يشمل التركيب (+{formatPrice(effectiveSetupFee)})
                       </span>
                     )}
 
                     {product.original_price_lyd &&
                       product.original_price_lyd > product.price_lyd && (
                         <span className="text-[12.5px] sm:text-sm font-bold text-[#7A7A99] line-through whitespace-nowrap">
-                          {formatLYD(product.original_price_lyd)}
+                          {formatPrice(product.original_price_lyd)}
                         </span>
                       )}
                   </div>
@@ -867,7 +867,7 @@ export function ProductDetailsView({
                       </span>
                     </span>
                     <span className="block text-[10.5px] font-bold text-[#0E7A58]">
-                      السعر الأساسي ({formatLYD(product.price_lyd)}) · {choiceMeta.downloadDurationAr}
+                      السعر الأساسي ({formatPrice(product.price_lyd)}) · {choiceMeta.downloadDurationAr}
                     </span>
                     <span className="block text-[10.5px] leading-relaxed text-[#656583]">
                       تحميل ملفات المشروع مباشرةً في حسابك بعد الدفع — لا يشمل استضافة أو دومين أو تركيب.
@@ -913,7 +913,7 @@ export function ProductDetailsView({
                     </span>
                     <span className="block text-[10.5px] font-bold text-[#5B24DC] tabular-nums">
                       {choiceMeta.setupPriceLyd > 0
-                        ? `+ ${formatLYD(choiceMeta.setupPriceLyd)} إضافية`
+                        ? `+ ${formatPrice(choiceMeta.setupPriceLyd)} إضافية`
                         : 'مشمول بنفس السعر'}
                       {' · '}
                       {choiceMeta.setupDurationAr}

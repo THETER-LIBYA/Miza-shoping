@@ -28,7 +28,6 @@ import { OrderOnboardingCard } from './order-onboarding-card';
 import { PWAInstallButton } from '@/components/pwa/pwa-install-button';
 import {
   formatArabicDate,
-  formatLYD,
   getOrderStatusLabel,
   isSafeHttpUrl,
 } from '@/lib/format';
@@ -48,6 +47,7 @@ export function AccountTab() {
     refreshUserData,
     showToast,
     storeSettings,
+    formatPrice,
   } = useStore();
 
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -159,7 +159,7 @@ export function AccountTab() {
                                 <span>
                                   تركيب كامل
                                   {(item.setup_fee_lyd ?? 0) > 0
-                                    ? ` (+${formatLYD(item.setup_fee_lyd ?? 0)})`
+                                    ? ` (+${formatPrice(item.setup_fee_lyd ?? 0)})`
                                     : ''}
                                 </span>
                               </span>
@@ -170,7 +170,7 @@ export function AccountTab() {
                               </span>
                             ) : null}
                             <span className="font-black text-[#5B24DC] tabular-nums">
-                              {formatLYD(item.unit_price_lyd * item.quantity)}
+                              {formatPrice(item.unit_price_lyd * item.quantity)}
                             </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#656583]">
@@ -457,7 +457,7 @@ export function AccountTab() {
             <span className="block text-[11px] font-semibold text-white/80">
               محفظة {storeSettings.store.name}
             </span>
-            <span className="block text-lg font-black tabular-nums">{formatLYD(wallet?.balance ?? 0)}</span>
+            <span className="block text-lg font-black tabular-nums">{formatPrice(wallet?.balance ?? 0)}</span>
           </span>
         </span>
         <span className="rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#4F20C7]">

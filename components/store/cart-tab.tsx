@@ -8,7 +8,7 @@ import {
   resolveEffectiveDeliveryDuration,
   resolveProductSetupChoiceMeta,
 } from '@/lib/delivery-onboarding';
-import { formatLYD, getDeliveryTypeMeta } from '@/lib/format';
+import { getDeliveryTypeMeta } from '@/lib/format';
 import { verifyBiometricStepUp } from '@/lib/biometrics-client';
 
 export function CartTab() {
@@ -27,6 +27,8 @@ export function CartTab() {
     refreshUserData,
     deliveryMeta,
     showToast,
+    formatPrice,
+    isInternational,
   } = useStore();
 
   const [couponCode, setCouponCode] = useState('');
@@ -233,7 +235,7 @@ export function CartTab() {
                       <Wrench className="h-3 w-3 shrink-0" />
                       <span>
                         تركيب وتشغيل كامل
-                        {lineExtra > 0 ? ` (+${formatLYD(lineExtra)})` : ''}
+                        {lineExtra > 0 ? ` (+${formatPrice(lineExtra)})` : ''}
                       </span>
                     </>
                   ) : (
@@ -250,7 +252,7 @@ export function CartTab() {
               </p>
               <div className="mt-2 flex items-center justify-between gap-2">
                 <span className="text-sm font-black text-[#5B24DC] tabular-nums">
-                  {formatLYD((product.price_lyd + lineExtra) * quantity)}
+                  {formatPrice((product.price_lyd + lineExtra) * quantity)}
                 </span>
                 <div className="flex items-center gap-1.5">
                   {product.allow_multiple_qty && !product.is_unique_asset && (
@@ -333,17 +335,17 @@ export function CartTab() {
       <div className="z-glass-card rounded-[24px] p-4 space-y-2.5 text-sm">
         <div className="flex justify-between text-[#656583] text-xs font-semibold">
           <span>المجموع الفرعي</span>
-          <span className="tabular-nums">{formatLYD(cartSubtotal)}</span>
+          <span className="tabular-nums">{formatPrice(cartSubtotal)}</span>
         </div>
         {couponDiscount > 0 && (
           <div className="flex justify-between text-[#0E7A58] text-xs font-bold">
             <span>خصم الكوبون ({appliedCode})</span>
-            <span className="tabular-nums">-{formatLYD(couponDiscount)}</span>
+            <span className="tabular-nums">-{formatPrice(couponDiscount)}</span>
           </div>
         )}
         <div className="flex justify-between border-t border-[#702BE8]/10 pt-2.5 font-black text-[#17183F]">
           <span>الإجمالي المطلوب</span>
-          <span className="text-lg text-[#5B24DC] tabular-nums">{formatLYD(total)}</span>
+          <span className="text-lg text-[#5B24DC] tabular-nums">{formatPrice(total)}</span>
         </div>
 
         <div className="flex items-center justify-between rounded-2xl bg-[#F4F0FC] px-3.5 py-2.5 text-xs">
@@ -352,7 +354,7 @@ export function CartTab() {
             رصيد محفظتك الحالي
           </span>
           <span className="font-black text-[#4F20C7] tabular-nums">
-            {user ? formatLYD(wallet?.balance ?? 0) : 'غير مسجل'}
+            {user ? formatPrice(wallet?.balance ?? 0) : 'غير مسجل'}
           </span>
         </div>
 
@@ -389,7 +391,11 @@ export function CartTab() {
             className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-[#F59E0B] to-[#FFBD35] text-sm font-black text-[#17183F] shadow-md"
           >
             <Wallet className="h-4 w-4" />
-            <span>رصيدك غير كافٍ — اشحن المحفظة</span>
+            <span>
+              {isInternational
+                ? 'رصيدك غير كافٍ — اشحن عبر USDT'
+                : 'رصيدك غير كافٍ — اشحن المحفظة'}
+            </span>
           </button>
         ) : (
           <button

@@ -8,6 +8,7 @@ import {
   isMyPayConfigured,
   normalizeMyPayGatewayAlias,
 } from '@/lib/mypay';
+import { isVisitorInLibya, resolveVisitorCountryCode } from '@/lib/geo';
 import { checkRateLimit, logSecurityEvent, requireAuthenticatedUser } from '@/lib/security/guards';
 import { HARD_MAX_TOPUP_LYD, HARD_MIN_TOPUP_LYD, sanitizeTopupLimits } from '@/lib/public-settings';
 
@@ -26,6 +27,17 @@ function formatOptionalMyPayPhone(raw?: string | null): string | undefined {
 }
 
 export async function POST(req: NextRequest) {
+  const countryCode = resolveVisitorCountryCode(req.headers);
+  if (!isVisitorInLibya(countryCode)) {
+    return NextResponse.json(
+      {
+        error: 'وسائل الدفع المحلية متاحة داخل ليبيا فقط. يرجى شحن محفظتك عبر USDT.',
+        code: 'LOCAL_PAYMENT_REGION_RESTRICTED',
+      },
+      { status: 403 }
+    );
+  }
+
   if (!isMyPayConfigured()) {
     return NextResponse.json(
       {

@@ -25,6 +25,7 @@ interface UsdtTopupModalProps {
   open: boolean;
   config: UsdtTopupConfig;
   accessToken: string | null;
+  isInternational?: boolean;
   onClose: () => void;
   onSubmitted: (req: UsdtTopupRequestRecord) => void;
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void;
@@ -36,6 +37,7 @@ export function UsdtTopupModal({
   open,
   config,
   accessToken,
+  isInternational = false,
   onClose,
   onSubmitted,
   onNotify,
@@ -225,7 +227,11 @@ export function UsdtTopupModal({
                 </div>
                 <div className="flex justify-between gap-2">
                   <span className="text-slate-500">المعادل التقديري</span>
-                  <span className="font-black text-[#4F20C7]">{formatLYD(createdReq.estimated_lyd)}</span>
+                  <span className="font-black text-[#4F20C7]">
+                    {isInternational
+                      ? `$${createdReq.amount_usdt} (≈ ${formatLYD(createdReq.estimated_lyd)})`
+                      : formatLYD(createdReq.estimated_lyd)}
+                  </span>
                 </div>
                 <div className="flex justify-between gap-2">
                   <span className="text-slate-500">معرّف التحويل</span>
@@ -407,7 +413,9 @@ export function UsdtTopupModal({
                 <div className="mt-2 flex items-center justify-between rounded-xl bg-emerald-50 px-3 py-2 text-xs">
                   <span className="font-semibold text-emerald-900">الرصيد التقديري الذي سيُضاف لمحفظتك:</span>
                   <span className="font-black text-emerald-700 tabular-nums">
-                    {formatLYD(estimatedLyd)}
+                    {isInternational
+                      ? `$${Number.isFinite(numericUsdt) && numericUsdt > 0 ? numericUsdt : 0} (≈ ${formatLYD(estimatedLyd)})`
+                      : formatLYD(estimatedLyd)}
                   </span>
                 </div>
               </div>

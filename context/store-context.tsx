@@ -38,6 +38,8 @@ import { clearServiceWorkerCaches } from '@/components/pwa/sw-registrar';
 import { playNotificationChime } from '@/lib/biometrics-client';
 import { DEFAULT_PUBLIC_SETTINGS, type PublicStoreSettings } from '@/lib/public-settings';
 import type { PublicProductDeliveryMeta } from '@/lib/delivery-onboarding';
+import { DEFAULT_VISITOR_GEO, type DisplayCurrency, type VisitorGeoInfo } from '@/lib/geo';
+import { formatMoneyByCurrency } from '@/lib/format';
 
 interface ToastState {
   message: string;
@@ -54,6 +56,11 @@ interface StoreContextValue {
   storeSettings: PublicStoreSettings;
   deliveryMeta: Record<string, PublicProductDeliveryMeta>;
   refreshSettings: () => Promise<void>;
+  geo: VisitorGeoInfo;
+  currency: DisplayCurrency;
+  isInternational: boolean;
+  lydPerUsd: number;
+  formatPrice: (amountLyd: number) => string;
 
   // Navigation state (App Shell)
   activeTab: AppTab;
@@ -126,6 +133,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [storeSettings, setStoreSettings] = useState<PublicStoreSettings>(DEFAULT_PUBLIC_SETTINGS);
   const [deliveryMeta, setDeliveryMeta] = useState<Record<string, PublicProductDeliveryMeta>>({});
+  const [geo, setGeo] = useState<VisitorGeoInfo>(DEFAULT_VISITOR_GEO);
   const lastSyncRef = useRef<number>(0);
 
   const [activeTab, setActiveTab] = useState<AppTab>('home');
@@ -164,6 +172,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok) return;
       const data = (await res.json()) as PublicStoreSettings & {
         deliveryMeta?: Record<string, PublicProductDeliveryMeta>;
+        geo?: VisitorGeoInfo;
       };
       if (data && data.store && data.payments && data.policies) {
         setStoreSettings({
@@ -176,6 +185,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
       if (data?.deliveryMeta && typeof data.deliveryMeta === 'object') {
         setDeliveryMeta(data.deliveryMeta);
+      }
+      if (
+        data?.geo &&
+        (data.geo.currency === 'LYD' || data.geo.currency === 'USD') &&
+        typeof data.geo.lydPerUsd === 'number' &&
+        data.geo.lydPerUsd > 0
+      ) {
+        setGeo({
+          countryCode: String(data.geo.countryCode || 'LY').toUpperCase(),
+          isInternational: Boolean(data.geo.isInternational),
+          currency: data.geo.currency,
+          lydPerUsd: data.geo.lydPerUsd,
+        });
       }
     } catch {
       // Keep current/default settings on transient network error
@@ -643,6 +665,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     () => notifications.filter((n) => !n.is_read).length,
     [notifications]
   );
+  const formatPrice = useCallback(
+    (amountLyd: number) => formatMoneyByCurrency(amountLyd, geo.currency, geo.lydPerUsd),
+    [geo.currency, geo.lydPerUsd]
+  );
 
   const value = useMemo<StoreContextValue>(
     () => ({
@@ -654,6 +680,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       storeSettings,
       deliveryMeta,
       refreshSettings,
+      geo,
+      currency: geo.currency,
+      isInternational: geo.isInternational,
+      lydPerUsd: geo.lydPerUsd,
+      formatPrice,
       activeTab,
       setActiveTab,
       accountSection,
@@ -700,6 +731,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       storeSettings,
       deliveryMeta,
       refreshSettings,
+      geo,
+      formatPrice,
       activeTab,
       accountSection,
       selectedCategoryId,

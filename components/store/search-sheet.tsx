@@ -4,10 +4,10 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { useStore } from '@/context/store-context';
-import { formatLYD, getDeliveryTypeMeta } from '@/lib/format';
+import { getDeliveryTypeMeta } from '@/lib/format';
 
 export function SearchSheet() {
-  const { searchOpen, setSearchOpen, products, categories, storeSettings } = useStore();
+  const { searchOpen, setSearchOpen, products, categories, storeSettings, formatPrice } = useStore();
   const reviewsEnabled = storeSettings.features.reviews_enabled;
   const [query, setQuery] = useState('');
   const [deliveryFilter, setDeliveryFilter] = useState<string>('all');
@@ -130,7 +130,7 @@ export function SearchSheet() {
           </div>
           <div className="flex items-center justify-between gap-3 text-[11px] font-bold text-[#656583]">
             <label className="flex flex-1 items-center gap-2">
-              <span className="shrink-0">السعر الأقصى: {formatLYD(effectiveMaxPrice)}</span>
+              <span className="shrink-0">السعر الأقصى: {formatPrice(effectiveMaxPrice)}</span>
               <input
                 type="range"
                 min={50}
@@ -183,7 +183,7 @@ export function SearchSheet() {
                     {getDeliveryTypeMeta(product.delivery_type).short_ar} · {product.subtitle_ar}
                   </p>
                   <p className="text-sm font-black text-[#5B24DC] mt-1 tabular-nums">
-                    {formatLYD(product.price_lyd)}
+                    {formatPrice(product.price_lyd)}
                   </p>
                 </div>
               </Link>
