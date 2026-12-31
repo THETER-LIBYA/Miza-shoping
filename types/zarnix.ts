@@ -258,6 +258,7 @@ export interface SecurityEvent {
 export interface IntegrationStatus {
   supabaseConfigured: boolean;
   resalaConfigured: boolean;
+  googleAuthConfigured?: boolean;
   mypayConfigured: boolean;
   pushConfigured?: boolean;
   vapidPublicKey?: string | null;

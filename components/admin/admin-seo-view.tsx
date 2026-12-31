@@ -78,7 +78,7 @@ export function AdminSeoView({
 }) {
   const [form, setForm] = useState<SeoSettings>(DEFAULT_FORM);
   const [audit, setAudit] = useState<SeoAuditData | null>(null);
-  const [siteUrl, setSiteUrl] = useState('https://zarkon.ly');
+  const [siteUrl, setSiteUrl] = useState('https://www.zarkon.ly');
   const [envGoogleSet, setEnvGoogleSet] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -207,7 +207,7 @@ export function AdminSeoView({
     try {
       return new URL(siteUrl).hostname;
     } catch {
-      return 'zarkon.ly';
+      return 'www.zarkon.ly';
     }
   })();
 

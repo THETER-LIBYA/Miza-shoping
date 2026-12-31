@@ -34,6 +34,7 @@ export function AuthModal() {
   const [cooldown, setCooldown] = useState(0);
   const [loading, setLoading] = useState(false);
   const [bioLoading, setBioLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Optional post-registration profile fields
@@ -44,6 +45,17 @@ export function AuthModal() {
 
   const inputsRef = useRef<Array<HTMLInputElement | null>>([]);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const googlePopupRef = useRef<Window | null>(null);
+  const googlePollRef = useRef<number | null>(null);
+  const applySessionRef = useRef(applySession);
+  const showToastRef = useRef(showToast);
+  const setAuthModalOpenRef = useRef(setAuthModalOpen);
+
+  useEffect(() => {
+    applySessionRef.current = applySession;
+    showToastRef.current = showToast;
+    setAuthModalOpenRef.current = setAuthModalOpen;
+  }, [applySession, showToast, setAuthModalOpen]);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -53,9 +65,121 @@ export function AuthModal() {
     return () => window.clearInterval(t);
   }, [cooldown]);
 
+  useEffect(() => {
+    if (!authModalOpen) {
+      if (googlePollRef.current !== null) {
+        window.clearInterval(googlePollRef.current);
+        googlePollRef.current = null;
+      }
+      return;
+    }
+
+    const handleMessage = async (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (!googlePopupRef.current || event.source !== googlePopupRef.current) return;
+
+      const data = event.data as
+        | { type?: string; handoff?: string; error?: string }
+        | null
+        | undefined;
+      if (!data || typeof data !== 'object') return;
+
+      if (data.type === 'GOOGLE_OAUTH_ERROR') {
+        if (googlePollRef.current !== null) {
+          window.clearInterval(googlePollRef.current);
+          googlePollRef.current = null;
+        }
+        googlePopupRef.current = null;
+        setGoogleLoading(false);
+        setErrorMsg(data.error || 'تعذر إكمال تسجيل الدخول بحساب Google.');
+        return;
+      }
+
+      if (data.type === 'GOOGLE_OAUTH_SUCCESS' && typeof data.handoff === 'string') {
+        if (googlePollRef.current !== null) {
+          window.clearInterval(googlePollRef.current);
+          googlePollRef.current = null;
+        }
+        googlePopupRef.current = null;
+        try {
+          const res = await fetch('/api/auth/google/exchange', {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'ZarnixStore',
+            },
+            body: JSON.stringify({ handoff: data.handoff }),
+          });
+          const payload = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            access_token?: string;
+            is_new_user?: boolean;
+            needs_profile_completion?: boolean;
+            user?: { id: string; phone?: string; full_name?: string; email?: string };
+            error?: string;
+          };
+          if (!res.ok || !payload.ok || !payload.access_token) {
+            setErrorMsg(payload.error || 'تعذر تفعيل جلسة Google. يرجى إعادة المحاولة.');
+            return;
+          }
+
+          const sessionResult = await applySessionRef.current(
+            payload.access_token,
+            payload.user?.id
+          );
+          const shouldAskProfile = Boolean(
+            payload.needs_profile_completion && sessionResult.profileIncomplete
+          );
+          if (shouldAskProfile) {
+            setSessionToken(payload.access_token);
+            setNormalizedPhone(payload.user?.phone || sessionResult.user?.phone || '');
+            setFullName(payload.user?.full_name || '');
+            setEmail(payload.user?.email || sessionResult.user?.email || '');
+            setErrorMsg(null);
+            setStep('profile');
+            window.setTimeout(() => nameInputRef.current?.focus(), 140);
+            return;
+          }
+
+          showToastRef.current('تم تسجيل الدخول بحساب Google بنجاح', 'success');
+          setErrorMsg(null);
+          setStep('phone');
+          setOtpDigits(['', '', '', '', '', '']);
+          setFullName('');
+          setEmail('');
+          setSessionToken(null);
+          setAuthModalOpenRef.current(false);
+        } catch {
+          setErrorMsg('حدث خطأ أثناء إكمال تسجيل الدخول بحساب Google.');
+        } finally {
+          setGoogleLoading(false);
+        }
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      if (googlePollRef.current !== null) {
+        window.clearInterval(googlePollRef.current);
+        googlePollRef.current = null;
+      }
+    };
+  }, [authModalOpen]);
+
   if (!authModalOpen) return null;
 
+  const stopGooglePolling = () => {
+    if (googlePollRef.current !== null) {
+      window.clearInterval(googlePollRef.current);
+      googlePollRef.current = null;
+    }
+  };
+
   const resetAndClose = () => {
+    stopGooglePolling();
+    setGoogleLoading(false);
     setErrorMsg(null);
     setStep('phone');
     setOtpDigits(['', '', '', '', '', '']);
@@ -221,6 +345,61 @@ export function AuthModal() {
     }
   };
 
+  const handleGoogleLogin = async () => {
+    setErrorMsg(null);
+    setGoogleLoading(true);
+    stopGooglePolling();
+
+    // Open blank popup synchronously within the user gesture to avoid popup blockers on mobile/Safari
+    const width = 520;
+    const height = 650;
+    const left = Math.max(0, window.screenX + (window.outerWidth - width) / 2);
+    const top = Math.max(0, window.screenY + (window.outerHeight - height) / 2);
+    const popup = window.open(
+      'about:blank',
+      'miza_google_oauth',
+      `width=${width},height=${height},left=${Math.round(left)},top=${Math.round(top)},menubar=no,toolbar=no,status=no`
+    );
+
+    if (!popup) {
+      setGoogleLoading(false);
+      setErrorMsg('يرجى السماح بالنوافذ المنبثقة (Pop-ups) لإتمام تسجيل الدخول بحساب Google.');
+      return;
+    }
+
+    googlePopupRef.current = popup;
+
+    try {
+      const res = await fetch('/api/auth/google/url', {
+        method: 'GET',
+        credentials: 'include',
+        headers: { 'X-Requested-With': 'ZarnixStore' },
+      });
+      const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        popup.close();
+        googlePopupRef.current = null;
+        setGoogleLoading(false);
+        setErrorMsg(data.error || 'تعذر بدء تسجيل الدخول بحساب Google حالياً.');
+        return;
+      }
+
+      popup.location.href = data.url;
+      googlePollRef.current = window.setInterval(() => {
+        if (!googlePopupRef.current || googlePopupRef.current.closed) {
+          stopGooglePolling();
+          googlePopupRef.current = null;
+          setGoogleLoading(false);
+        }
+      }, 500);
+    } catch {
+      popup.close();
+      googlePopupRef.current = null;
+      setGoogleLoading(false);
+      setErrorMsg('حدث خطأ في الاتصال بالخادم أثناء فتح Google.');
+    }
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = fullName.trim();
@@ -305,7 +484,9 @@ export function AuthModal() {
           <div className="mb-4 flex items-start gap-2.5 rounded-2xl bg-[#FEF3C7]/90 border border-[#F59E0B]/30 p-3 text-xs text-[#78350F]">
             <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-[#D97706]" />
             <p className="leading-relaxed">
-              خدمة إرسال رموز التحقق عبر الرسائل القصيرة غير متاحة مؤقتاً. يمكنك استخدام الدخول بالبصمة إذا كانت مفعّلة أو التواصل مع الدعم الفني.
+              {status.googleAuthConfigured
+                ? 'خدمة رسائل SMS غير متاحة مؤقتاً. يمكنك تسجيل الدخول مباشرة بحساب Google أو بالبصمة.'
+                : 'خدمة إرسال رموز التحقق عبر الرسائل القصيرة غير متاحة مؤقتاً. يمكنك استخدام الدخول بحساب Google أو البصمة عند تفعيلها.'}
             </p>
           </div>
         )}
@@ -347,16 +528,57 @@ export function AuthModal() {
 
             <button
               type="submit"
-              disabled={loading || bioLoading}
+              disabled={loading || bioLoading || googleLoading}
               className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl z-btn-primary text-sm font-extrabold text-white transition active:scale-[0.98] disabled:opacity-60"
             >
               {loading && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>إرسال رمز التحقق</span>
             </button>
 
+            <div className="relative flex items-center gap-3 py-1">
+              <div className="h-px flex-1 bg-[#702BE8]/15" />
+              <span className="text-[11px] font-bold text-[#8A8AA6]">أو المتابعة عبر</span>
+              <div className="h-px flex-1 bg-[#702BE8]/15" />
+            </div>
+
             <button
               type="button"
-              disabled={loading || bioLoading}
+              disabled={loading || bioLoading || googleLoading}
+              onClick={() => void handleGoogleLogin()}
+              className="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-2xl border border-[#E5E2F2] bg-white text-sm font-extrabold text-[#17183F] shadow-sm transition hover:border-[#702BE8]/35 hover:bg-[#FAF8FF] active:scale-[0.98] disabled:opacity-60"
+            >
+              {googleLoading ? (
+                <Loader2 className="h-5 w-5 animate-spin text-[#702BE8]" />
+              ) : (
+                <svg
+                  className="h-5 w-5 shrink-0"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="#4285F4"
+                    d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14A12 12 0 0 0 12 24Z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.38l3.99-3.14Z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                  />
+                </svg>
+              )}
+              <span>المتابعة بحساب Google</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={loading || bioLoading || googleLoading}
               onClick={() => void handleBiometricLogin()}
               className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl border border-[#702BE8]/25 bg-white text-sm font-extrabold text-[#4F20C7] shadow-sm transition hover:bg-[#F7F4FE] active:scale-[0.98] disabled:opacity-60"
             >
@@ -367,6 +589,10 @@ export function AuthModal() {
               )}
               <span>الدخول بالبصمة (Passkey)</span>
             </button>
+
+            <p className="text-center text-[11px] text-[#7B7B99]">
+              للعملاء من خارج ليبيا، يُنصح بتسجيل الدخول عبر حساب Google.
+            </p>
           </form>
         ) : step === 'otp' ? (
           <form onSubmit={handleVerifyOtp} className="space-y-4">

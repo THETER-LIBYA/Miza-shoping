@@ -1,7 +1,7 @@
 import { ZARKON_COMPANY, ZARKON_SERVICES } from '@/lib/company';
 import type { Product } from '@/types/zarnix';
 
-const DEFAULT_PRODUCTION_URL = 'https://zarkon.ly';
+const DEFAULT_PRODUCTION_URL = 'https://www.zarkon.ly';
 
 export function getSiteUrl(): string {
   const candidates = [process.env.APP_BASE_URL, process.env.APP_URL];
