@@ -14,6 +14,7 @@ import {
   normalizeTrackPath,
   todayIsoDate,
 } from '@/lib/analytics';
+import { resolveVisitorCountryCode } from '@/lib/geo';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
@@ -122,6 +123,7 @@ export async function POST(req: NextRequest) {
 
   const source = classifyReferrer(parsed.data.referrer, parsed.data.utm_source);
   const { device, os, browser } = detectClientProfile(ua);
+  const country = resolveVisitorCountryCode(req.headers) ?? 'UN';
 
   try {
     // 1. Update live presence (rolling 5-minute active visitors)
@@ -148,6 +150,12 @@ export async function POST(req: NextRequest) {
         ? existing.views + (parsed.data.heartbeat ? 0 : 1)
         : 1,
       is_returning: parsed.data.is_returning || Boolean(existing?.is_returning),
+      country:
+        country !== 'UN'
+          ? country
+          : existing?.country && existing.country !== 'UN'
+          ? existing.country
+          : 'UN',
     });
 
     const presWrite = supabase.from('app_settings').upsert(
@@ -184,6 +192,7 @@ export async function POST(req: NextRequest) {
 
       incrementBucketMap(bucket.paths, safePath, 80);
       incrementBucketMap(bucket.sources, source, 20);
+      incrementBucketMap(bucket.countries, country, 80);
       incrementBucketMap(bucket.devices, device, 5);
       incrementBucketMap(bucket.os, os, 12);
       incrementBucketMap(bucket.browsers, browser, 12);

@@ -16,6 +16,7 @@ export interface PresenceEntry {
   last_seen: number;
   views: number;
   is_returning: boolean;
+  country?: string;
 }
 
 export interface DailyAnalyticsBucket {
@@ -25,6 +26,7 @@ export interface DailyAnalyticsBucket {
   returning_hashes: string[];
   paths: Record<string, number>;
   sources: Record<string, number>;
+  countries: Record<string, number>;
   devices: Record<string, number>;
   os: Record<string, number>;
   browsers: Record<string, number>;
@@ -51,6 +53,70 @@ export const DEVICE_LABELS_AR: Record<string, string> = {
   desktop: 'حاسوب',
   tablet: 'جهاز لوحي',
 };
+
+const COUNTRY_FALLBACK_AR: Record<string, string> = {
+  LY: 'ليبيا',
+  DZ: 'الجزائر',
+  EG: 'مصر',
+  TN: 'تونس',
+  MA: 'المغرب',
+  NG: 'نيجيريا',
+  SD: 'السودان',
+  SA: 'السعودية',
+  AE: 'الإمارات',
+  TR: 'تركيا',
+  FR: 'فرنسا',
+  IT: 'إيطاليا',
+  DE: 'ألمانيا',
+  GB: 'المملكة المتحدة',
+  US: 'الولايات المتحدة',
+  UN: 'غير محدد',
+};
+
+let arRegionDisplay: Intl.DisplayNames | null = null;
+function getArRegionDisplay(): Intl.DisplayNames | null {
+  if (arRegionDisplay) return arRegionDisplay;
+  try {
+    arRegionDisplay = new Intl.DisplayNames(['ar'], { type: 'region' });
+  } catch {
+    arRegionDisplay = null;
+  }
+  return arRegionDisplay;
+}
+
+export function normalizeCountryCode(raw: string | null | undefined): string {
+  if (!raw) return 'UN';
+  const clean = raw.trim().toUpperCase();
+  if (/^[A-Z]{2}$/.test(clean) && clean !== 'XX' && clean !== 'T1') return clean;
+  return 'UN';
+}
+
+export function formatCountryLabelAr(code: string | null | undefined): string {
+  const clean = normalizeCountryCode(code);
+  if (clean === 'UN' || clean === 'other') return 'غير محدد';
+  const fallback = COUNTRY_FALLBACK_AR[clean];
+  if (fallback) return fallback;
+  const display = getArRegionDisplay();
+  if (display) {
+    try {
+      const name = display.of(clean);
+      if (name && name !== clean) return name;
+    } catch {
+      // fall through
+    }
+  }
+  return clean;
+}
+
+export function isoToFlagEmoji(code: string | null | undefined): string {
+  const clean = normalizeCountryCode(code);
+  if (clean === 'UN' || !/^[A-Z]{2}$/.test(clean)) return '🌐';
+  const base = 0x1f1e6;
+  return String.fromCodePoint(
+    base + clean.charCodeAt(0) - 65,
+    base + clean.charCodeAt(1) - 65
+  );
+}
 
 export function todayIsoDate(now = new Date()): string {
   try {
@@ -221,6 +287,7 @@ export function createEmptyDailyBucket(date: string): DailyAnalyticsBucket {
     returning_hashes: [],
     paths: {},
     sources: {},
+    countries: {},
     devices: {},
     os: {},
     browsers: {},
@@ -258,6 +325,7 @@ export function normalizeDailyBucket(date: string, raw: unknown): DailyAnalytics
     returning_hashes,
     paths: safeNumMap(obj.paths),
     sources: safeNumMap(obj.sources),
+    countries: safeNumMap(obj.countries),
     devices: safeNumMap(obj.devices),
     os: safeNumMap(obj.os),
     browsers: safeNumMap(obj.browsers),
@@ -294,6 +362,7 @@ export function normalizePresenceList(raw: unknown, nowMs = Date.now()): Presenc
       last_seen: o.last_seen,
       views: typeof o.views === 'number' && o.views > 0 ? Math.floor(o.views) : 1,
       is_returning: Boolean(o.is_returning),
+      country: typeof o.country === 'string' ? normalizeCountryCode(o.country) : 'UN',
     });
   }
   return out.slice(-500);

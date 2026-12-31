@@ -5,6 +5,8 @@ import {
   SOURCE_LABELS_AR,
   dailyAnalyticsKey,
   formatAnalyticsPathLabel,
+  formatCountryLabelAr,
+  isoToFlagEmoji,
   normalizeDailyBucket,
   normalizePresenceList,
   todayIsoDate,
@@ -130,6 +132,9 @@ export async function GET(req: NextRequest) {
     browser: entry.browser,
     source: entry.source,
     sourceLabel: SOURCE_LABELS_AR[entry.source] ?? entry.source,
+    country: entry.country ?? 'UN',
+    countryLabel: formatCountryLabelAr(entry.country ?? 'UN'),
+    countryFlag: isoToFlagEmoji(entry.country ?? 'UN'),
     isReturning: entry.is_returning,
     views: entry.views,
     durationSeconds: Math.max(0, Math.round((entry.last_seen - entry.first_seen) / 1000)),
@@ -140,6 +145,7 @@ export async function GET(req: NextRequest) {
   const dailySeries: Array<{ date: string; fullDate: string; pageviews: number; visitors: number }> = [];
   const totalPaths: Record<string, number> = {};
   const totalSources: Record<string, number> = {};
+  const totalCountries: Record<string, number> = {};
   const totalDevices: Record<string, number> = {};
   const totalOs: Record<string, number> = {};
   const totalBrowsers: Record<string, number> = {};
@@ -184,6 +190,7 @@ export async function GET(req: NextRequest) {
 
     mergeMap(totalPaths, bucket.paths);
     mergeMap(totalSources, bucket.sources);
+    mergeMap(totalCountries, bucket.countries);
     mergeMap(totalDevices, bucket.devices);
     mergeMap(totalOs, bucket.os);
     mergeMap(totalBrowsers, bucket.browsers);
@@ -310,6 +317,29 @@ export async function GET(req: NextRequest) {
   const searchCount = (totalSources.google ?? 0) + (totalSources.bing ?? 0);
   const newVisitors = Math.max(0, totalVisitors - returningVisitors);
 
+  const knownCountryEntries = Object.entries(totalCountries).filter(([code]) => code !== 'UN');
+  const knownCountryTotal = knownCountryEntries.reduce((s, [, c]) => s + c, 0);
+  const libyaCount = totalCountries.LY ?? 0;
+  const internationalCount = Math.max(0, knownCountryTotal - libyaCount);
+  const internationalSharePct =
+    knownCountryTotal > 0 ? Math.round((internationalCount / knownCountryTotal) * 100) : 0;
+  const libyaSharePct =
+    knownCountryTotal > 0 ? Math.round((libyaCount / knownCountryTotal) * 100) : 0;
+  const countriesBase = Math.max(
+    Object.values(totalCountries).reduce((s, c) => s + c, 0),
+    1
+  );
+  const countries = Object.entries(totalCountries)
+    .map(([code, count]) => ({
+      key: code,
+      label: formatCountryLabelAr(code),
+      flag: isoToFlagEmoji(code),
+      count,
+      pct: Math.round((count / countriesBase) * 100),
+    }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 15);
+
   return NextResponse.json(
     {
       days,
@@ -326,6 +356,8 @@ export async function GET(req: NextRequest) {
         pagesPerVisitor: totalVisitors > 0 ? Number((totalPageviews / totalVisitors).toFixed(1)) : 0,
         mobileSharePct: totalPageviews > 0 ? Math.round((mobileCount / totalPageviews) * 100) : 0,
         searchSharePct: totalPageviews > 0 ? Math.round((searchCount / totalPageviews) * 100) : 0,
+        internationalSharePct,
+        libyaSharePct,
         viewsDeltaPct: calcDeltaPct(totalPageviews, prevPageviews),
         visitorsDeltaPct: calcDeltaPct(totalVisitors, prevVisitors),
         periodOrdersCount,
@@ -340,6 +372,7 @@ export async function GET(req: NextRequest) {
       dailySeries,
       hourlySeries,
       sources: toSortedList(totalSources, SOURCE_LABELS_AR, 10),
+      countries,
       devices: toSortedList(totalDevices, DEVICE_LABELS_AR, 5),
       os: toSortedList(totalOs, undefined, 8),
       browsers: toSortedList(totalBrowsers, undefined, 8),

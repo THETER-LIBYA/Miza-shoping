@@ -60,6 +60,9 @@ interface LiveSessionItem {
   browser: string;
   source: string;
   sourceLabel: string;
+  country?: string;
+  countryLabel?: string;
+  countryFlag?: string;
   isReturning: boolean;
   views: number;
   durationSeconds: number;
@@ -84,6 +87,14 @@ interface TopViewedProduct {
   conversionPct: number;
 }
 
+interface CountryCount {
+  key: string;
+  label: string;
+  flag: string;
+  count: number;
+  pct: number;
+}
+
 interface AnalyticsPayload {
   days: number;
   activeNow: number;
@@ -99,6 +110,8 @@ interface AnalyticsPayload {
     pagesPerVisitor: number;
     mobileSharePct: number;
     searchSharePct: number;
+    internationalSharePct?: number;
+    libyaSharePct?: number;
     viewsDeltaPct?: number | null;
     visitorsDeltaPct?: number | null;
     periodOrdersCount?: number;
@@ -110,6 +123,7 @@ interface AnalyticsPayload {
   dailySeries: Array<{ date: string; fullDate: string; pageviews: number; visitors: number }>;
   hourlySeries: Array<{ hour: string; views: number }>;
   sources: NamedCount[];
+  countries?: CountryCount[];
   devices: NamedCount[];
   os: NamedCount[];
   browsers: NamedCount[];
@@ -304,6 +318,8 @@ export function AdminAnalyticsView({
   const liveSessions = data?.liveSessions ?? [];
   const funnel = data?.funnel ?? [];
   const topViewedProducts = data?.topViewedProducts ?? [];
+  const countries = data?.countries ?? [];
+  const topCountry = countries.find((c) => c.key !== 'UN') ?? countries[0] ?? null;
 
   return (
     <div className="space-y-5">
@@ -532,6 +548,7 @@ export function AdminAnalyticsView({
               <thead className="bg-slate-50 text-[11px] font-bold text-slate-500">
                 <tr>
                   <th className="px-4 py-2.5">الصفحة الحالية</th>
+                  <th className="px-4 py-2.5">الدولة</th>
                   <th className="px-4 py-2.5">المصدر</th>
                   <th className="px-4 py-2.5">الجهاز والنظام</th>
                   <th className="px-4 py-2.5">نوع الزائر</th>
@@ -547,6 +564,12 @@ export function AdminAnalyticsView({
                       <p className="font-mono text-[10px] text-slate-400" dir="ltr">
                         {sess.path}
                       </p>
+                    </td>
+                    <td className="px-4 py-2.5 font-bold text-[#17183F] whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span aria-hidden="true">{sess.countryFlag || '🌐'}</span>
+                        <span>{sess.countryLabel || 'غير محدد'}</span>
+                      </span>
                     </td>
                     <td className="px-4 py-2.5 font-semibold text-slate-700 whitespace-nowrap">
                       {sess.sourceLabel}
@@ -775,6 +798,109 @@ export function AdminAnalyticsView({
               ستظهر المصادر تلقائياً مع أول زيارة.
             </div>
           )}
+        </div>
+      </div>
+
+      {/* Countries Breakdown (Most Visited Countries & Libya vs International) */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-black text-[#17183F] flex items-center gap-2">
+              <Globe className="h-4 w-4 text-[#702BE8]" />
+              <span>دول الزيارات والدول الأكثر زيارة</span>
+            </h2>
+            <p className="text-[11px] text-slate-500">
+              يُحدَّد بلد الزائر تلقائياً عبر شبكة الاستضافة (دون حفظ عنوان IP).
+            </p>
+          </div>
+          {topCountry && (
+            <div className="inline-flex items-center gap-2 rounded-full bg-[#F3EDFF] border border-[#702BE8]/20 px-3 py-1.5 text-xs font-extrabold text-[#4F20C7]">
+              <span>الأكثر زيارة:</span>
+              <span aria-hidden="true">{topCountry.flag}</span>
+              <span>{topCountry.label}</span>
+              <span className="tabular-nums">({topCountry.pct}%)</span>
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="rounded-xl border border-slate-100 bg-slate-50 p-4 flex flex-col justify-between gap-3">
+            <p className="text-xs font-black text-[#17183F]">داخل ليبيا مقابل خارج ليبيا</p>
+            <div className="space-y-2.5 text-xs">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between font-bold text-slate-700">
+                  <span>🇱🇾 داخل ليبيا (د.ل + دفع محلي)</span>
+                  <span className="font-black text-[#5B21B6] tabular-nums">
+                    {data?.summary.libyaSharePct ?? 0}%
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#702BE8] transition-all"
+                    style={{ width: `${Math.min(100, data?.summary.libyaSharePct ?? 0)}%` }}
+                  />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between font-bold text-slate-700">
+                  <span>🌍 خارج ليبيا ($ + USDT فقط)</span>
+                  <span className="font-black text-emerald-700 tabular-nums">
+                    {data?.summary.internationalSharePct ?? 0}%
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#1DBB87] transition-all"
+                    style={{ width: `${Math.min(100, data?.summary.internationalSharePct ?? 0)}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+            <p className="text-[10.5px] text-slate-500">
+              النِّسَب محسوبة من الزيارات التي تم التعرف على دولتها خلال آخر {days} يوماً.
+            </p>
+          </div>
+
+          <div className="lg:col-span-2">
+            {countries.length === 0 ? (
+              <div className="flex h-full min-h-[140px] items-center justify-center rounded-xl bg-slate-50 text-center px-4 text-xs text-slate-500">
+                سيبدأ تسجيل دول الزوار وترتيب الدول الأكثر زيارة تلقائياً مع الزيارات الجديدة.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                {countries.slice(0, 10).map((c, idx) => (
+                  <div
+                    key={c.key}
+                    className="rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2.5 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-2 font-extrabold text-[#17183F] min-w-0">
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white text-[10px] font-black text-[#5B21B6] border border-slate-200 tabular-nums">
+                          {idx + 1}
+                        </span>
+                        <span aria-hidden="true" className="text-sm shrink-0">
+                          {c.flag}
+                        </span>
+                        <span className="truncate">{c.label}</span>
+                      </span>
+                      <span className="font-black text-[#5B21B6] tabular-nums shrink-0">
+                        {c.count.toLocaleString('en-US')} ({c.pct}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${Math.max(c.count > 0 ? 4 : 0, Math.min(100, c.pct))}%`,
+                          backgroundColor: COLORS[idx % COLORS.length],
+                        }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
