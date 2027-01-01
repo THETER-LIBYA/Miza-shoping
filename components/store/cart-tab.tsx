@@ -8,7 +8,7 @@ import {
   resolveEffectiveDeliveryDuration,
   resolveProductSetupChoiceMeta,
 } from '@/lib/delivery-onboarding';
-import { getDeliveryTypeMeta } from '@/lib/format';
+import { getDeliveryShortLabel } from '@/lib/i18n';
 import { verifyBiometricStepUp } from '@/lib/biometrics-client';
 
 export function CartTab() {
@@ -29,6 +29,8 @@ export function CartTab() {
     showToast,
     formatPrice,
     isInternational,
+    lang,
+    t,
   } = useStore();
 
   const [couponCode, setCouponCode] = useState('');
@@ -152,21 +154,21 @@ export function CartTab() {
   if (cart.length === 0) {
     return (
       <div className="px-4 pb-8">
-        <h1 className="text-[22px] font-black text-[#17183F] mb-4">سلة التسوق</h1>
+        <h1 className="text-[22px] font-black text-[#17183F] mb-4">{t.cartTitle}</h1>
         <div className="z-glass-card rounded-[26px] p-10 text-center">
           <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-3xl bg-[#EFEAFE] text-[#702BE8]">
             <ShoppingCart className="h-8 w-8" />
           </div>
-          <h2 className="text-base font-black text-[#17183F]">سلة التسوق فارغة</h2>
+          <h2 className="text-base font-black text-[#17183F]">{t.cartEmptyTitle}</h2>
           <p className="mt-1 text-xs text-[#656583]">
-            استعرض المنتجات والحلول الرقمية وأضف ما يناسب مشروعك إلى السلة.
+            {t.cartEmptySub}
           </p>
           <button
             type="button"
             onClick={() => setActiveTab('categories')}
             className="mt-5 rounded-full z-btn-primary px-6 py-3 text-xs font-extrabold text-white"
           >
-            تصفح المتجر الآن
+            {t.browseStoreNow}
           </button>
         </div>
       </div>
@@ -179,14 +181,14 @@ export function CartTab() {
     <div className="space-y-4 px-4 pb-10">
       <div className="flex items-center justify-between">
         <h1 className="text-[22px] font-black text-[#17183F]">
-          سلة التسوق <span className="text-sm font-bold text-[#702BE8]">({cart.length})</span>
+          {t.cartTitle} <span className="text-sm font-bold text-[#702BE8]">({cart.length})</span>
         </h1>
         <button
           type="button"
           onClick={clearCart}
           className="text-xs font-bold text-[#E04868]"
         >
-          تفريغ السلة
+          {t.clearCart}
         </button>
       </div>
 
@@ -225,8 +227,8 @@ export function CartTab() {
                 </h3>
               </Link>
               <p className="text-[11px] text-[#656583] mt-0.5">
-                {getDeliveryTypeMeta(product.delivery_type).short_ar}
-                {product.is_unique_asset ? ' · نسخة واحدة فقط' : ''}
+                {getDeliveryShortLabel(product.delivery_type, lang)}
+                {product.is_unique_asset ? ` · ${t.uniqueAsset}` : ''}
               </p>
               {(isSetup || isDownloadOnly) && (
                 <p className="mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-[#EFEAFE] text-[#4F20C7]">
@@ -234,21 +236,21 @@ export function CartTab() {
                     <>
                       <Wrench className="h-3 w-3 shrink-0" />
                       <span>
-                        تركيب وتشغيل كامل
+                        {t.fullSetupChoice}
                         {lineExtra > 0 ? ` (+${formatPrice(lineExtra)})` : ''}
                       </span>
                     </>
                   ) : (
                     <>
                       <Download className="h-3 w-3 shrink-0 text-[#0E7A58]" />
-                      <span className="text-[#065F46]">تحميل ملفات المشروع فقط</span>
+                      <span className="text-[#065F46]">{t.downloadOnlyChoice}</span>
                     </>
                   )}
                 </p>
               )}
               <p className="mt-1 flex items-center gap-1 text-[10.5px] font-bold text-[#5B24DC]">
                 <Clock className="h-3 w-3 shrink-0" />
-                <span>مدة التسليم: {lineDuration}</span>
+                <span>{t.deliveryTime}: {lineDuration}</span>
               </p>
               <div className="mt-2 flex items-center justify-between gap-2">
                 <span className="text-sm font-black text-[#5B24DC] tabular-nums">
@@ -278,7 +280,7 @@ export function CartTab() {
                   )}
                   <button
                     type="button"
-                    aria-label="إزالة"
+                    aria-label={t.remove}
                     onClick={() => removeFromCart(product.id)}
                     className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FEE2E2]/80 text-[#B91C1C]"
                   >
@@ -300,7 +302,7 @@ export function CartTab() {
             type="text"
             value={couponCode}
             onChange={(e) => setCouponCode(e.target.value)}
-            placeholder="لديك كوبون خصم؟"
+            placeholder={t.couponPlaceholder}
             className="w-full bg-transparent text-xs font-bold text-[#17183F] outline-none placeholder:text-[#8A8AA6]"
           />
           <button
@@ -309,12 +311,12 @@ export function CartTab() {
             onClick={handleApplyCoupon}
             className="shrink-0 rounded-xl bg-[#EFEAFE] px-3.5 py-2 text-xs font-extrabold text-[#4F20C7]"
           >
-            {couponLoading ? '...' : 'تطبيق'}
+            {couponLoading ? '...' : t.apply}
           </button>
         </div>
         {appliedCode && (
           <div className="flex items-center justify-between rounded-xl bg-[#E5F8F1] px-3 py-1.5 text-[11px] font-bold text-[#0E7A58]">
-            <span>تم تطبيق الكوبون: {appliedCode}</span>
+            <span>{t.couponApplied}: {appliedCode}</span>
             <button
               type="button"
               onClick={() => {
@@ -322,7 +324,7 @@ export function CartTab() {
                 setCouponDiscount(0);
                 setCouponCode('');
               }}
-              aria-label="إزالة الكوبون"
+              aria-label={t.removeCoupon}
               className="rounded-full p-0.5 hover:bg-[#0E7A58]/10"
             >
               <X className="h-3.5 w-3.5" />
@@ -334,27 +336,27 @@ export function CartTab() {
       {/* Summary & Wallet Checkout */}
       <div className="z-glass-card rounded-[24px] p-4 space-y-2.5 text-sm">
         <div className="flex justify-between text-[#656583] text-xs font-semibold">
-          <span>المجموع الفرعي</span>
+          <span>{t.subtotal}</span>
           <span className="tabular-nums">{formatPrice(cartSubtotal)}</span>
         </div>
         {couponDiscount > 0 && (
           <div className="flex justify-between text-[#0E7A58] text-xs font-bold">
-            <span>خصم الكوبون ({appliedCode})</span>
+            <span>{t.couponDiscount} ({appliedCode})</span>
             <span className="tabular-nums">-{formatPrice(couponDiscount)}</span>
           </div>
         )}
         <div className="flex justify-between border-t border-[#702BE8]/10 pt-2.5 font-black text-[#17183F]">
-          <span>الإجمالي المطلوب</span>
+          <span>{t.totalDue}</span>
           <span className="text-lg text-[#5B24DC] tabular-nums">{formatPrice(total)}</span>
         </div>
 
         <div className="flex items-center justify-between rounded-2xl bg-[#F4F0FC] px-3.5 py-2.5 text-xs">
           <span className="flex items-center gap-1.5 font-bold text-[#17183F]">
             <Wallet className="h-4 w-4 text-[#702BE8]" />
-            رصيد محفظتك الحالي
+            {t.walletBalanceLabel}
           </span>
           <span className="font-black text-[#4F20C7] tabular-nums">
-            {user ? formatPrice(wallet?.balance ?? 0) : 'غير مسجل'}
+            {user ? formatPrice(wallet?.balance ?? 0) : t.notSignedIn}
           </span>
         </div>
 
@@ -365,13 +367,13 @@ export function CartTab() {
               setAccountSection('profile');
               setActiveTab('account');
             }}
-            className="w-full rounded-2xl border border-[#702BE8]/20 bg-[#F7F3FF] px-3.5 py-2.5 text-right text-[11px] leading-relaxed text-[#4F20C7] transition hover:bg-[#EFEAFE]"
+            className="w-full rounded-2xl border border-[#702BE8]/20 bg-[#F7F3FF] px-3.5 py-2.5 text-start text-[11px] leading-relaxed text-[#4F20C7] transition hover:bg-[#EFEAFE]"
           >
-            <strong className="font-extrabold">بيانات حسابك غير مكتملة (اختياري):</strong>{' '}
+            <strong className="font-extrabold">{t.profileIncompleteHint}</strong>{' '}
             <span className="text-[#656583]">
-              أضف اسمك وبريدك ليظهرا بشكل صحيح في الطلب —
+              {t.profileIncompleteSub}
             </span>{' '}
-            <span className="underline font-extrabold">إضافة الآن</span>
+            <span className="underline font-extrabold">{t.addNow}</span>
           </button>
         )}
 
@@ -392,9 +394,7 @@ export function CartTab() {
           >
             <Wallet className="h-4 w-4" />
             <span>
-              {isInternational
-                ? 'رصيدك غير كافٍ — اشحن عبر USDT'
-                : 'رصيدك غير كافٍ — اشحن المحفظة'}
+              {isInternational ? t.insufficientUsdt : t.insufficientLocal}
             </span>
           </button>
         ) : (
@@ -405,7 +405,7 @@ export function CartTab() {
             className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl z-btn-buy text-sm font-extrabold text-white transition active:scale-[0.98] disabled:opacity-60"
           >
             {checkoutLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-            <span>{user ? 'إتمام الشراء من المحفظة' : 'تسجيل الدخول لإتمام الشراء'}</span>
+            <span>{user ? t.checkoutWallet : t.signInToCheckout}</span>
           </button>
         )}
       </div>

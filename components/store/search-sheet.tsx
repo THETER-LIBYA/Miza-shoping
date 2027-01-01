@@ -4,10 +4,10 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { useStore } from '@/context/store-context';
-import { getDeliveryTypeMeta } from '@/lib/format';
+import { getDeliveryShortLabel } from '@/lib/i18n';
 
 export function SearchSheet() {
-  const { searchOpen, setSearchOpen, products, categories, storeSettings, formatPrice } = useStore();
+  const { searchOpen, setSearchOpen, products, categories, storeSettings, formatPrice, lang, t } = useStore();
   const reviewsEnabled = storeSettings.features.reviews_enabled;
   const [query, setQuery] = useState('');
   const [deliveryFilter, setDeliveryFilter] = useState<string>('all');
@@ -64,7 +64,7 @@ export function SearchSheet() {
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="ابحث عن تطبيق، متجر، موقع، منظومة POS..."
+              placeholder={t.searchPlaceholder}
               className="w-full bg-transparent text-sm font-medium text-[#17183F] outline-none placeholder:text-[#8A8AA6]"
             />
             {query && (
@@ -82,7 +82,7 @@ export function SearchSheet() {
             onClick={() => setSearchOpen(false)}
             className="min-h-[42px] rounded-2xl px-3 text-sm font-bold text-[#4F20C7] hover:bg-[#EFEAFE]"
           >
-            إغلاق
+            {t.close}
           </button>
         </div>
 
@@ -91,10 +91,10 @@ export function SearchSheet() {
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
             <SlidersHorizontal className="h-4 w-4 text-[#702BE8] shrink-0" />
             {[
-              { id: 'all', label: 'الكل' },
-              { id: 'full_source_package', label: 'كود مصدري' },
-              { id: 'installed_hosted', label: 'جاهز ومركب' },
-              { id: 'existing_live_project', label: 'مشروع قائم' },
+              { id: 'all', label: t.all },
+              { id: 'full_source_package', label: t.sourceShort },
+              { id: 'installed_hosted', label: t.hostedShort },
+              { id: 'existing_live_project', label: t.liveShort },
             ].map((f) => (
               <button
                 key={f.id}
@@ -116,7 +116,7 @@ export function SearchSheet() {
                 onlyDiscount ? 'bg-[#FFBD35] text-[#17183F]' : 'bg-white text-[#656583] border border-[#702BE8]/15'
               }`}
             >
-              الخصومات
+              {t.discounts}
             </button>
             <button
               type="button"
@@ -125,12 +125,12 @@ export function SearchSheet() {
                 onlyBestSeller ? 'bg-[#17183F] text-white' : 'bg-white text-[#656583] border border-[#702BE8]/15'
               }`}
             >
-              الأكثر مبيعاً
+              {t.bestSeller}
             </button>
           </div>
           <div className="flex items-center justify-between gap-3 text-[11px] font-bold text-[#656583]">
             <label className="flex flex-1 items-center gap-2">
-              <span className="shrink-0">السعر الأقصى: {formatPrice(effectiveMaxPrice)}</span>
+              <span className="shrink-0">{t.maxPrice}: {formatPrice(effectiveMaxPrice)}</span>
               <input
                 type="range"
                 min={50}
@@ -146,10 +146,10 @@ export function SearchSheet() {
               onChange={(e) => setSortBy(e.target.value as 'newest' | 'price_asc' | 'price_desc' | 'rating')}
               className="shrink-0 rounded-full border border-[#702BE8]/15 bg-white px-3 py-1 text-xs font-bold text-[#17183F] outline-none"
             >
-              <option value="newest">الأحدث</option>
-              <option value="price_asc">الأقل سعراً</option>
-              <option value="price_desc">الأعلى سعراً</option>
-              {reviewsEnabled && <option value="rating">الأعلى تقييماً</option>}
+              <option value="newest">{t.sortNewest}</option>
+              <option value="price_asc">{t.sortPriceAsc}</option>
+              <option value="price_desc">{t.sortPriceDesc}</option>
+              {reviewsEnabled && <option value="rating">{t.sortRating}</option>}
             </select>
           </div>
         </div>
@@ -158,8 +158,8 @@ export function SearchSheet() {
         <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
           {results.length === 0 ? (
             <div className="py-12 text-center">
-              <p className="text-sm font-bold text-[#17183F]">لا توجد منتجات مطابقة لبحثك</p>
-              <p className="mt-1 text-xs text-[#656583]">جرّب كلمات أخرى أو إزالة فلاتر التسليم.</p>
+              <p className="text-sm font-bold text-[#17183F]">{t.noSearchResults}</p>
+              <p className="mt-1 text-xs text-[#656583]">{t.noSearchResultsSub}</p>
             </div>
           ) : (
             results.map((product) => (
@@ -180,7 +180,7 @@ export function SearchSheet() {
                     {product.title_ar}
                   </h4>
                   <p className="text-[11px] text-[#656583] truncate mt-0.5">
-                    {getDeliveryTypeMeta(product.delivery_type).short_ar} · {product.subtitle_ar}
+                    {getDeliveryShortLabel(product.delivery_type, lang)} · {product.subtitle_ar}
                   </p>
                   <p className="text-sm font-black text-[#5B24DC] mt-1 tabular-nums">
                     {formatPrice(product.price_lyd)}

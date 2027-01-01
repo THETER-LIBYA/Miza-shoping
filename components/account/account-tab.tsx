@@ -48,6 +48,10 @@ export function AccountTab() {
     showToast,
     storeSettings,
     formatPrice,
+    isInternational,
+    lang,
+    isRtl,
+    t,
   } = useStore();
 
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -397,10 +401,10 @@ export function AccountTab() {
           </div>
           <div className="min-w-0">
             <h1 className="text-base font-black text-[#17183F] truncate">
-              {user ? user.full_name : 'زائر ميزا شوب'}
+              {user ? user.full_name : t.visitorTitle}
             </h1>
-            <p dir={user?.phone ? 'ltr' : 'rtl'} className="text-xs text-[#656583] truncate mt-0.5">
-              {user?.phone ? user.phone : 'سجّل دخولك برقم الهاتف للوصول للمحفظة وطلباتك'}
+            <p dir={user?.phone ? 'ltr' : isRtl ? 'rtl' : 'ltr'} className="text-xs text-[#656583] truncate mt-0.5">
+              {user?.phone ? user.phone : t.visitorSub}
             </p>
           </div>
         </div>
@@ -410,14 +414,14 @@ export function AccountTab() {
             onClick={() => setAuthModalOpen(true)}
             className="shrink-0 rounded-full z-btn-primary px-4 py-2.5 text-xs font-extrabold text-white"
           >
-            دخول
+            {t.signIn}
           </button>
         ) : (
           <button
             type="button"
             onClick={() => void signOut()}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#FEE2E2] text-[#B91C1C]"
-            aria-label="تسجيل الخروج"
+            aria-label={t.signOut}
           >
             <LogOut className="h-4 w-4" />
           </button>
@@ -429,17 +433,17 @@ export function AccountTab() {
         <button
           type="button"
           onClick={() => setAccountSection('profile')}
-          className="w-full flex items-center justify-between gap-3 rounded-[22px] border border-[#702BE8]/20 bg-[#F7F3FF] px-4 py-3 text-right transition hover:bg-[#EFEAFE]"
+          className="w-full flex items-center justify-between gap-3 rounded-[22px] border border-[#702BE8]/20 bg-[#F7F3FF] px-4 py-3 text-start transition hover:bg-[#EFEAFE]"
         >
           <span className="min-w-0">
             <span className="block text-xs font-extrabold text-[#4F20C7]">
-              أكمل بياناتك الشخصية (اختياري)
+              {t.completeProfileTitle}
             </span>
             <span className="block text-[11px] text-[#656583] mt-0.5">
-              أضف اسمك وبريدك الإلكتروني لتظهر بياناتك الصحيحة في الطلبات والفواتير.
+              {t.completeProfileSub}
             </span>
           </span>
-          <ChevronLeft className="h-4 w-4 shrink-0 text-[#702BE8]" />
+          <ChevronLeft className={`h-4 w-4 shrink-0 text-[#702BE8] ${isRtl ? '' : 'rotate-180'}`} />
         </button>
       )}
 
@@ -453,15 +457,15 @@ export function AccountTab() {
           <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/20">
             <Wallet className="h-5 w-5" />
           </span>
-          <span className="block text-right">
+          <span className="block text-start">
             <span className="block text-[11px] font-semibold text-white/80">
-              محفظة {storeSettings.store.name}
+              {lang === 'en' ? `${storeSettings.store.name} ${t.walletOf}` : `${t.walletOf} ${storeSettings.store.name}`}
             </span>
             <span className="block text-lg font-black tabular-nums">{formatPrice(wallet?.balance ?? 0)}</span>
           </span>
         </span>
         <span className="rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#4F20C7]">
-          شحن الرصيد
+          {t.topUpBalance}
         </span>
       </button>
 
@@ -474,59 +478,59 @@ export function AccountTab() {
       <div className="z-glass-card rounded-[26px] divide-y divide-[#702BE8]/10 overflow-hidden">
         {[
           {
-            label: 'مشترياتي وطلباتي',
-            sub: `${orders.length} طلبات`,
+            label: t.menuOrders,
+            sub: `${orders.length} ${t.ordersSuffix}`,
             icon: Package,
             action: () => setAccountSection('orders'),
           },
           {
-            label: 'التحميلات والملفات',
+            label: t.menuDownloads,
             sub:
               downloadableItems.length > 0
-                ? `${downloadableItems.length} مشروع جاهز للتنزيل`
-                : 'ملفات المشاريع المشتراة',
+                ? `${downloadableItems.length} ${t.readyToDownloadSuffix}`
+                : t.menuDownloadsEmpty,
             icon: Download,
             action: () => setAccountSection('downloads'),
           },
           {
-            label: 'المحفظة والسجل المالي',
-            sub: 'شحن إلكتروني فوري (LYD)',
+            label: t.menuWallet,
+            sub: isInternational ? t.menuWalletSubUsdt : t.menuWalletSubLocal,
             icon: Wallet,
             action: () => setAccountSection('wallet'),
           },
           {
-            label: 'المفضلة',
-            sub: 'المنتجات المحفوظة',
+            label: t.menuFavorites,
+            sub: t.menuFavoritesSub,
             icon: Heart,
             action: () => setActiveTab('favorites'),
           },
           {
-            label: 'الإشعارات',
-            sub: unreadNotifications > 0 ? `${unreadNotifications} غير مقروءة` : 'لا توجد جديدة',
+            label: t.menuNotifications,
+            sub: unreadNotifications > 0 ? `${unreadNotifications} ${t.unreadSuffix}` : t.menuNotificationsEmpty,
             icon: Bell,
             action: () => setAccountSection('notifications'),
           },
           {
-            label: 'الأمان والبصمة',
-            sub: 'Passkeys، قفل التطبيق وحماية المحفظة',
+            label: t.menuSecurity,
+            sub: t.menuSecuritySub,
             icon: Fingerprint,
             action: () => setAccountSection('security'),
           },
           {
-            label: 'الدعم الفني',
-            sub: 'تواصل معنا لأي استفسار',
+            label: t.menuSupport,
+            sub: t.menuSupportSub,
             icon: Headphones,
             action: () => setAccountSection('support'),
           },
           {
-            label: 'تعديل البيانات الشخصية',
-            sub: 'الاسم والبريد الإلكتروني',
+            label: t.menuProfile,
+            sub: t.menuProfileSub,
             icon: User,
             action: () => setAccountSection('profile'),
           },
           {
-            label: 'سياسة الخصوصية والشروط',
-            sub: 'ضوابط التسليم والملكية',
+            label: t.menuPolicies,
+            sub: t.menuPoliciesSub,
             icon: FileText,
             action: () => setAccountSection('policies'),
           },
@@ -537,7 +541,7 @@ export function AccountTab() {
               key={row.label}
               type="button"
               onClick={row.action}
-              className="flex w-full items-center justify-between px-4 py-3.5 text-right transition hover:bg-[#F7F3FD]/70 active:bg-[#EFEAFE]"
+              className="flex w-full items-center justify-between px-4 py-3.5 text-start transition hover:bg-[#F7F3FD]/70 active:bg-[#EFEAFE]"
             >
               <span className="flex items-center gap-3">
                 <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#EFEAFE] text-[#702BE8]">
@@ -548,7 +552,7 @@ export function AccountTab() {
                   <span className="block text-[11px] text-[#656583]">{row.sub}</span>
                 </span>
               </span>
-              <ChevronLeft className="h-4 w-4 text-[#8A8AA6]" />
+              <ChevronLeft className={`h-4 w-4 text-[#8A8AA6] ${isRtl ? '' : 'rotate-180'}`} />
             </button>
           );
         })}

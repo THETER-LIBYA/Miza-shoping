@@ -14,6 +14,7 @@ export function CategoriesTab() {
     setSelectedCategoryId,
     selectedDeliveryFilter,
     setSelectedDeliveryFilter,
+    t,
   } = useStore();
 
   const [sortBy, setSortBy] = useState<'default' | 'price_asc' | 'price_desc'>('default');
@@ -38,10 +39,10 @@ export function CategoriesTab() {
     <div className="space-y-4 px-4 pb-8">
       <div>
         <h1 className="text-[22px] font-black text-[#17183F]">
-          {activeCategory ? activeCategory.name_ar : 'أقسام المتجر والحلول'}
+          {activeCategory ? activeCategory.name_ar : t.categoriesTitle}
         </h1>
         <p className="mt-0.5 text-xs text-[#656583]">
-          {activeCategory?.description_ar || 'استعرض المنتجات حسب التصنيف أو نموذج التسليم'}
+          {activeCategory?.description_ar || t.categoriesSub}
         </p>
       </div>
 
@@ -56,7 +57,7 @@ export function CategoriesTab() {
               : 'z-category-tile text-[#17183F]'
           }`}
         >
-          جميع الأقسام
+          {t.allCategories}
         </button>
         {categories.map((cat) => {
           const active = selectedCategoryId === cat.id;
@@ -80,13 +81,13 @@ export function CategoriesTab() {
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
         <SlidersHorizontal className="h-4 w-4 text-[#702BE8] shrink-0" />
         {[
-          { id: null, label: 'كل أنواع التسليم' },
-          { id: 'full_source_package', label: 'كود مصدري كامل' },
-          { id: 'installed_hosted', label: 'منتج جاهز ومركب' },
-          { id: 'existing_live_project', label: 'مشروع قائم للبيع' },
+          { id: null, label: t.allDeliveryTypes },
+          { id: 'full_source_package', label: t.deliverySource },
+          { id: 'installed_hosted', label: t.deliveryHosted },
+          { id: 'existing_live_project', label: t.deliveryLive },
         ].map((f) => (
           <button
-            key={f.label}
+            key={f.id ?? 'all'}
             type="button"
             onClick={() => setSelectedDeliveryFilter(f.id)}
             className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold transition whitespace-nowrap ${
@@ -102,19 +103,19 @@ export function CategoriesTab() {
         <select
           value={sortBy}
           onChange={(e) => setSortBy(e.target.value as 'default' | 'price_asc' | 'price_desc')}
-          className="mr-auto shrink-0 rounded-full border border-[#702BE8]/15 bg-white px-3 py-1.5 text-xs font-bold text-[#17183F] outline-none"
+          className="ms-auto shrink-0 rounded-full border border-[#702BE8]/15 bg-white px-3 py-1.5 text-xs font-bold text-[#17183F] outline-none"
         >
-          <option value="default">الترتيب الافتراضي</option>
-          <option value="price_asc">الأقل سعراً</option>
-          <option value="price_desc">الأعلى سعراً</option>
+          <option value="default">{t.sortDefault}</option>
+          <option value="price_asc">{t.sortPriceAsc}</option>
+          <option value="price_desc">{t.sortPriceDesc}</option>
         </select>
       </div>
 
       {/* Products Grid */}
       {filtered.length === 0 ? (
         <div className="z-glass-card rounded-3xl p-10 text-center">
-          <p className="text-sm font-extrabold text-[#17183F]">لا توجد منتجات ضمن هذا التصنيف حالياً</p>
-          <p className="mt-1 text-xs text-[#656583]">جرّب اختيار قسم آخر أو إزالة فلتر نوع التسليم.</p>
+          <p className="text-sm font-extrabold text-[#17183F]">{t.noCategoryProducts}</p>
+          <p className="mt-1 text-xs text-[#656583]">{t.noCategoryProductsSub}</p>
           <button
             type="button"
             onClick={() => {
@@ -123,7 +124,7 @@ export function CategoriesTab() {
             }}
             className="mt-4 rounded-full z-btn-primary px-5 py-2.5 text-xs font-bold text-white"
           >
-            عرض كل المنتجات
+            {t.showAllProducts}
           </button>
         </div>
       ) : (

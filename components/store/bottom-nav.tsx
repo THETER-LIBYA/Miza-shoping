@@ -11,16 +11,20 @@ import {
 import { useStore } from '@/context/store-context';
 import type { AppTab } from '@/types/zarnix';
 
-const TABS: { id: AppTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'categories', label: 'الأقسام', icon: Grid2x2 },
-  { id: 'home', label: 'الرئيسية', icon: Home },
-  { id: 'cart', label: 'السلة', icon: ShoppingCart },
-  { id: 'favorites', label: 'المفضلة', icon: Heart },
-  { id: 'account', label: 'حسابي', icon: User },
+const TABS: {
+  id: AppTab;
+  labelKey: 'navCategories' | 'navHome' | 'navCart' | 'navFavorites' | 'navAccount';
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: 'categories', labelKey: 'navCategories', icon: Grid2x2 },
+  { id: 'home', labelKey: 'navHome', icon: Home },
+  { id: 'cart', labelKey: 'navCart', icon: ShoppingCart },
+  { id: 'favorites', labelKey: 'navFavorites', icon: Heart },
+  { id: 'account', labelKey: 'navAccount', icon: User },
 ];
 
 export function BottomNav({ onNavigate }: { onNavigate?: (tab: AppTab) => void }) {
-  const { activeTab, setActiveTab, cartCount, favorites } = useStore();
+  const { activeTab, setActiveTab, cartCount, favorites, t } = useStore();
 
   const handleClick = (tab: AppTab) => {
     setActiveTab(tab);
@@ -30,7 +34,7 @@ export function BottomNav({ onNavigate }: { onNavigate?: (tab: AppTab) => void }
 
   return (
     <nav
-      aria-label="التنقل الرئيسي"
+      aria-label={t.mainNavLabel}
       className="fixed bottom-0 left-0 right-0 z-40 z-bottom-nav pb-safe"
     >
       <div className="mx-auto grid max-w-2xl grid-cols-5 items-center px-2 py-1.5">
@@ -43,6 +47,7 @@ export function BottomNav({ onNavigate }: { onNavigate?: (tab: AppTab) => void }
               : tab.id === 'favorites'
               ? favorites.length
               : 0;
+          const label = t[tab.labelKey];
 
           return (
             <button
@@ -55,7 +60,7 @@ export function BottomNav({ onNavigate }: { onNavigate?: (tab: AppTab) => void }
                 <span className="z-active-tab -mt-3 flex h-[54px] w-[72px] flex-col items-center justify-center rounded-[22px] text-white transition-all">
                   <Icon className="h-5 w-5" />
                   <span className="mt-0.5 text-[10px] font-bold leading-none whitespace-nowrap">
-                    {tab.label}
+                    {label}
                   </span>
                 </span>
               ) : (
@@ -69,7 +74,7 @@ export function BottomNav({ onNavigate }: { onNavigate?: (tab: AppTab) => void }
                     )}
                   </span>
                   <span className="mt-1 text-[10px] font-bold leading-none whitespace-nowrap">
-                    {tab.label}
+                    {label}
                   </span>
                 </span>
               )}

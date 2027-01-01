@@ -9,7 +9,8 @@ import {
   resolveProductSetupChoiceMeta,
   resolveStorefrontCardDuration,
 } from '@/lib/delivery-onboarding';
-import { calcDiscountPercent, getDeliveryTypeMeta } from '@/lib/format';
+import { calcDiscountPercent } from '@/lib/format';
+import { getDeliveryShortLabel } from '@/lib/i18n';
 
 const BADGE_TONES: Record<string, string> = {
   purple: 'bg-gradient-to-l from-[#702BE8] to-[#984DFF] text-white',
@@ -20,11 +21,11 @@ const BADGE_TONES: Record<string, string> = {
 };
 
 export function ProductCard({ product }: { product: Product }) {
-  const { deliveryMeta: deliveryMetaMap, storeSettings, formatPrice } = useStore();
+  const { deliveryMeta: deliveryMetaMap, storeSettings, formatPrice, lang, t } = useStore();
   const reviewsEnabled = storeSettings.features.reviews_enabled;
   const discount = calcDiscountPercent(product.price_lyd, product.original_price_lyd);
   const badgeClass = BADGE_TONES[product.badge_tone ?? 'purple'] ?? BADGE_TONES.purple;
-  const deliveryMeta = getDeliveryTypeMeta(product.delivery_type);
+  const deliveryShort = getDeliveryShortLabel(product.delivery_type, lang);
   const deliveryDuration = resolveStorefrontCardDuration(product, deliveryMetaMap);
   const choiceMeta = resolveProductSetupChoiceMeta(product, deliveryMetaMap);
 
@@ -47,7 +48,7 @@ export function ProductCard({ product }: { product: Product }) {
         {/* Corner status badge */}
         {product.is_unique_asset && product.is_sold ? (
           <span className="absolute top-2 right-2 rounded-full bg-[#17183F]/90 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-md">
-            تم البيع
+            {t.soldBadge}
           </span>
         ) : product.badge_label_ar ? (
           <span
@@ -57,11 +58,11 @@ export function ProductCard({ product }: { product: Product }) {
           </span>
         ) : discount > 0 ? (
           <span className="absolute top-2 right-2 rounded-full bg-[#FFBD35] px-2.5 py-0.5 text-[10px] font-bold text-[#17183F] shadow-md">
-            خصم {discount}%
+            {lang === 'en' ? `${discount}% ${t.discountLabel}` : `${t.discountLabel} ${discount}%`}
           </span>
         ) : product.is_best_seller ? (
           <span className="absolute top-2 right-2 rounded-full bg-gradient-to-l from-[#702BE8] to-[#984DFF] px-2.5 py-0.5 text-[10px] font-bold text-white shadow-md">
-            الأكثر مبيعاً
+            {t.bestSellerBadge}
           </span>
         ) : null}
       </Link>
@@ -70,8 +71,8 @@ export function ProductCard({ product }: { product: Product }) {
       <div className="flex flex-1 flex-col px-2.5 pb-2.5 pt-1">
         <div className="flex items-center justify-between gap-1 text-[10px] mb-1">
           <span className="font-semibold text-[#656583] truncate">
-            {deliveryMeta.short_ar}
-            {choiceMeta.allowSetupChoice ? ' · متاح مع تركيب' : ''}
+            {deliveryShort}
+            {choiceMeta.allowSetupChoice ? ` · ${t.availableWithSetup}` : ''}
           </span>
           {reviewsEnabled && product.reviews_count > 0 && (
             <span className="inline-flex items-center gap-0.5 font-bold text-[#17183F] tabular-nums shrink-0">
@@ -110,7 +111,7 @@ export function ProductCard({ product }: { product: Product }) {
           className="mt-2 flex min-h-[36px] sm:min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full z-btn-soft px-3 py-1.5 text-[11.5px] font-extrabold text-[#17183F] transition active:scale-[0.97] hover:text-[#4F20C7]"
         >
           <ShoppingCart className="h-3.5 w-3.5 text-[#5B24DC]" />
-          <span className="whitespace-nowrap">تفاصيل المنتج</span>
+          <span className="whitespace-nowrap">{t.productDetails}</span>
         </Link>
       </div>
     </article>

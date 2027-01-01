@@ -40,6 +40,15 @@ import { DEFAULT_PUBLIC_SETTINGS, type PublicStoreSettings } from '@/lib/public-
 import type { PublicProductDeliveryMeta } from '@/lib/delivery-onboarding';
 import { DEFAULT_VISITOR_GEO, type DisplayCurrency, type VisitorGeoInfo } from '@/lib/geo';
 import { formatMoneyByCurrency } from '@/lib/format';
+import {
+  applyDocumentLang,
+  COPY,
+  detectDeviceLang,
+  getStoredLang,
+  saveStoredLang,
+  type AppLang,
+  type CopyDictionary,
+} from '@/lib/i18n';
 
 interface ToastState {
   message: string;
@@ -61,6 +70,10 @@ interface StoreContextValue {
   isInternational: boolean;
   lydPerUsd: number;
   formatPrice: (amountLyd: number) => string;
+  lang: AppLang;
+  isRtl: boolean;
+  setLang: (lang: AppLang) => void;
+  t: CopyDictionary;
 
   // Navigation state (App Shell)
   activeTab: AppTab;
@@ -134,7 +147,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [storeSettings, setStoreSettings] = useState<PublicStoreSettings>(DEFAULT_PUBLIC_SETTINGS);
   const [deliveryMeta, setDeliveryMeta] = useState<Record<string, PublicProductDeliveryMeta>>({});
   const [geo, setGeo] = useState<VisitorGeoInfo>(DEFAULT_VISITOR_GEO);
+  const [lang, setLangState] = useState<AppLang>('ar');
   const lastSyncRef = useRef<number>(0);
+
+  useEffect(() => {
+    const initial = getStoredLang() ?? detectDeviceLang();
+    if (initial === 'ar') {
+      applyDocumentLang('ar');
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setLangState(initial);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    applyDocumentLang(lang);
+  }, [lang]);
+
+  const setLang = useCallback((next: AppLang) => {
+    setLangState(next);
+    saveStoredLang(next);
+    applyDocumentLang(next);
+  }, []);
 
   const [activeTab, setActiveTab] = useState<AppTab>('home');
   const [accountSection, setAccountSection] = useState<AccountSection>('overview');
@@ -685,6 +721,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       isInternational: geo.isInternational,
       lydPerUsd: geo.lydPerUsd,
       formatPrice,
+      lang,
+      isRtl: lang === 'ar',
+      setLang,
+      t: COPY[lang],
       activeTab,
       setActiveTab,
       accountSection,
@@ -733,6 +773,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       refreshSettings,
       geo,
       formatPrice,
+      lang,
+      setLang,
       activeTab,
       accountSection,
       selectedCategoryId,

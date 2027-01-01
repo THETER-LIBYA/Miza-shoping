@@ -37,6 +37,10 @@ export function HomeTab() {
     setSelectedDeliveryFilter,
     status,
     storeSettings,
+    isInternational,
+    lang,
+    isRtl,
+    t,
   } = useStore();
 
   const heroSlides = useMemo(
@@ -149,9 +153,9 @@ export function HomeTab() {
                 onClick={() => handleBannerAction(activeSlide.cta_href)}
                 className="mt-3.5 inline-flex min-h-[40px] w-fit items-center gap-2 rounded-full z-btn-primary px-4 sm:px-5 py-2 text-[12px] sm:text-[13px] font-extrabold text-white transition active:scale-95"
               >
-                <span className="whitespace-nowrap">{activeSlide.cta_label_ar || 'تصفح المتجر'}</span>
+                <span className="whitespace-nowrap">{activeSlide.cta_label_ar || t.browseStore}</span>
                 <span className="flex h-5 w-5 sm:h-6 sm:w-6 items-center justify-center rounded-full bg-[#17183F]/85">
-                  <ArrowLeft className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-white" />
+                  <ArrowLeft className={`h-3 w-3 sm:h-3.5 sm:w-3.5 text-white ${isRtl ? '' : 'rotate-180'}`} />
                 </span>
               </button>
             </div>
@@ -216,7 +220,7 @@ export function HomeTab() {
         <div className="mb-2.5 flex items-center justify-between">
           <h2 className="text-[18px] sm:text-[22px] font-black text-[#17183F] flex items-center gap-2">
             <span className="inline-block h-5 w-1 rounded-full bg-[#702BE8]" />
-            <span>أحدث المنتجات</span>
+            <span>{t.latestProducts}</span>
           </h2>
           <button
             type="button"
@@ -227,8 +231,8 @@ export function HomeTab() {
             }}
             className="inline-flex items-center gap-1.5 rounded-full bg-white/95 px-3.5 py-1.5 text-[11.5px] font-extrabold text-[#17183F] shadow-sm border border-[#702BE8]/15 transition active:scale-95 hover:text-[#702BE8]"
           >
-            <span>عرض الكل</span>
-            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>{t.viewAll}</span>
+            <ArrowLeft className={`h-3.5 w-3.5 ${isRtl ? '' : 'rotate-180'}`} />
           </button>
         </div>
 
@@ -279,8 +283,8 @@ export function HomeTab() {
                 onClick={() => handleBannerAction(promoBanner.cta_href)}
                 className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full bg-white px-3.5 sm:px-4 py-1.5 text-[11.5px] sm:text-xs font-extrabold text-[#17183F] shadow-lg transition active:scale-95 hover:bg-[#F4F0FC]"
               >
-                <span className="whitespace-nowrap">{promoBanner.cta_label_ar || 'اكتشف المزيد'}</span>
-                <ChevronRight className="h-3.5 w-3.5 rotate-180 text-[#702BE8]" />
+                <span className="whitespace-nowrap">{promoBanner.cta_label_ar || t.discoverMore}</span>
+                <ChevronRight className={`h-3.5 w-3.5 text-[#702BE8] ${isRtl ? 'rotate-180' : ''}`} />
               </button>
             </div>
           </div>
@@ -292,32 +296,35 @@ export function HomeTab() {
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           {[
             {
-              title: 'شراء آمن وموثوق',
-              sub: 'حماية قاعدة البيانات والصلاحيات',
+              title: t.trustSecurityTitle,
+              sub: t.trustSecuritySub,
               icon: 'shield',
               from: '#10B981',
               to: '#1DBB87',
             },
             {
-              title: 'تسليم رقمي منظم',
-              sub: 'فوري للمنتجات التي تدعمه',
+              title: t.trustDeliveryTitle,
+              sub: t.trustDeliverySub,
               icon: 'zap',
               from: '#F59E0B',
               to: '#FFBD35',
             },
             {
-              title: 'دعم فني متخصص',
-              sub: 'تذاكر دعم لمتابعة طلباتك',
+              title: t.trustSupportTitle,
+              sub: t.trustSupportSub,
               icon: 'headphones',
               from: '#702BE8',
               to: '#9B5CFF',
             },
             {
-              title: 'طرق دفع متعددة',
-              sub:
-                status.enabledPaymentMethods.length > 0
-                  ? `${status.enabledPaymentMethods.length} وسائل دفع محلية مفعلة`
-                  : 'وسائل دفع محلية بالدينار الليبي',
+              title: isInternational ? t.trustPaymentUsdtTitle : t.trustPaymentTitle,
+              sub: isInternational
+                ? t.trustPaymentUsdtSub
+                : status.enabledPaymentMethods.length > 0
+                  ? lang === 'en'
+                    ? `${status.enabledPaymentMethods.length} local payment methods enabled`
+                    : `${status.enabledPaymentMethods.length} وسائل دفع محلية مفعلة`
+                  : t.trustPaymentLocalFallback,
               icon: 'credit-card',
               from: '#2563EB',
               to: '#3999F5',
@@ -346,16 +353,15 @@ export function HomeTab() {
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 text-xs font-bold text-[#C6B2FF]">
                 <Building2 className="h-4 w-4 shrink-0" />
-                <span>تطوير وتشغيل {storeSettings.zarkon.brand_en}</span>
+                <span>{t.zarkonDevelopedBy} {storeSettings.zarkon.brand_en}</span>
                 <span aria-hidden="true">·</span>
-                <span className="tabular-nums">تأسست {storeSettings.zarkon.founded_year}</span>
+                <span className="tabular-nums">{t.footerFounded} {storeSettings.zarkon.founded_year}</span>
               </div>
               <h2 className="text-lg font-black leading-snug sm:text-xl">
                 {storeSettings.zarkon.name_ar}
               </h2>
               <p className="text-xs leading-relaxed text-white/75">
-                {storeSettings.zarkon.address_ar} — حلول جاهزة عبر ميزا شوب وتطوير مخصّص للمنصات والتطبيقات
-                والمنظومات.
+                {storeSettings.zarkon.address_ar}
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2.5">
@@ -363,14 +369,14 @@ export function HomeTab() {
                 href="/zarkon"
                 className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-white px-4 py-2 text-xs font-extrabold text-[#17183F] transition hover:bg-[#EFEAFE] whitespace-nowrap"
               >
-                <span>تعرف على الشركة</span>
-                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>{t.zarkonLearnMore}</span>
+                <ArrowLeft className={`h-3.5 w-3.5 ${isRtl ? '' : 'rotate-180'}`} />
               </Link>
               <Link
                 href="/zarkon#contact"
                 className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-white/25 px-4 py-2 text-xs font-extrabold text-white transition hover:bg-white/10 whitespace-nowrap"
               >
-                اطلب مشروعاً مخصّصاً
+                {t.zarkonCustomProject}
               </Link>
             </div>
           </div>
@@ -383,9 +389,9 @@ export function HomeTab() {
           <div className="flex items-start gap-3 rounded-2xl bg-white/85 p-3.5 border border-[#702BE8]/15 text-xs text-[#656583]">
             <ShoppingBag className="h-4 w-4 text-[#702BE8] shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold text-[#17183F]">تحديث مجدول لخدمات الطلب والدفع</p>
+              <p className="font-bold text-[#17183F]">{t.dbUpdatingTitle}</p>
               <p className="mt-0.5 leading-relaxed">
-                يمكنك تصفح كافة المنتجات والمواصفات حالياً، وستعود خدمات إتمام الطلب وشحن المحفظة للعمل خلال لحظات.
+                {t.dbUpdatingSub}
               </p>
             </div>
           </div>

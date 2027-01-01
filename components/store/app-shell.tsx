@@ -2,7 +2,7 @@
 
 import React, { useEffect } from 'react';
 import Link from 'next/link';
-import { Bell, Search } from 'lucide-react';
+import { Bell, Globe, Search } from 'lucide-react';
 import { useStore } from '@/context/store-context';
 import { buildSafeMailHref, buildSafeTelHref } from '@/lib/public-settings';
 import type { AccountSection, AppTab } from '@/types/zarnix';
@@ -39,6 +39,9 @@ export function StoreAppShell() {
     setSearchOpen,
     unreadNotifications,
     storeSettings,
+    lang,
+    setLang,
+    t,
   } = useStore();
 
   useEffect(() => {
@@ -62,7 +65,7 @@ export function StoreAppShell() {
           {/* Notification Bell */}
           <button
             type="button"
-            aria-label="الإشعارات"
+            aria-label={t.notificationsLabel}
             onClick={() => {
               setAccountSection('notifications');
               setActiveTab('account');
@@ -89,15 +92,28 @@ export function StoreAppShell() {
             <ZarnixLogo size="md" showTagline hideTaglineOnMobile />
           </button>
 
-          {/* Search Button */}
-          <button
-            type="button"
-            aria-label="بحث"
-            onClick={() => setSearchOpen(true)}
-            className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-full bg-white/95 text-[#17183F] shadow-[0_6px_16px_-6px_rgba(79,32,199,0.2)] border border-[#702BE8]/10 transition active:scale-95"
-          >
-            <Search className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {/* Compact Auto-detected Language Switcher */}
+            <button
+              type="button"
+              aria-label={t.switchLangAria}
+              onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
+              className="flex h-10 items-center gap-1 rounded-full bg-white/95 px-2.5 text-[11px] font-black text-[#4F20C7] shadow-[0_6px_16px_-6px_rgba(79,32,199,0.2)] border border-[#702BE8]/10 transition active:scale-95 hover:bg-[#F4F0FC]"
+            >
+              <Globe className="h-3.5 w-3.5" />
+              <span>{t.switchLangLabel}</span>
+            </button>
+
+            {/* Search Button */}
+            <button
+              type="button"
+              aria-label={t.searchLabel}
+              onClick={() => setSearchOpen(true)}
+              className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-full bg-white/95 text-[#17183F] shadow-[0_6px_16px_-6px_rgba(79,32,199,0.2)] border border-[#702BE8]/10 transition active:scale-95"
+            >
+              <Search className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -119,7 +135,7 @@ export function StoreAppShell() {
             </p>
             <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 font-semibold">
               <Link href="/zarkon" className="text-[#4F20C7] hover:underline whitespace-nowrap">
-                عن الشركة وخدماتنا
+                {t.footerAbout}
               </Link>
               <span aria-hidden="true">·</span>
               <a
@@ -140,7 +156,7 @@ export function StoreAppShell() {
             </div>
           </div>
           <p className="mt-1.5 text-[10px] text-[#7A7A99]">
-            {storeSettings.zarkon.address_ar} · تأسست {storeSettings.zarkon.founded_year}
+            {storeSettings.zarkon.address_ar} · {t.footerFounded} {storeSettings.zarkon.founded_year}
           </p>
         </footer>
       )}
