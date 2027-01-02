@@ -107,6 +107,24 @@ export const COPY = {
     discountLabel: 'خصم',
     availableWithSetup: 'متاح مع تركيب',
     productDetails: 'تفاصيل المنتج',
+    exclusiveOneOfOne: 'نسخة واحدة · 1/1',
+    exclusiveCardLine: 'نسخة حصرية لمشترٍ واحد فقط',
+    exclusiveBadge1of1: '1/1',
+    exclusiveStripShort: 'حصري لمشترٍ واحد فقط · يُغلق البيع تلقائياً فور الشراء',
+    exclusiveOwnNow: 'امتلكه الآن',
+    exclusiveSoldOutLabel: 'تم البيع لمشترٍ واحد',
+    exclusiveGuaranteeTitle: 'بيع حصري لمشترٍ واحد فقط (1/1)',
+    exclusiveGuaranteeBody:
+      'هذا المشروع متاح للشراء مرة واحدة فقط وتنتقل ملكيته كاملةً لمشترٍ واحد. فور إتمام الدفع يُقفل البيع تلقائياً ويُوسَم كـ «تم البيع» ولن يُعرض مجدداً.',
+    exclusivePillar1Title: 'نسخة واحدة فقط',
+    exclusivePillar1Sub: 'لا يُعاد بيعه أبداً',
+    exclusivePillar2Title: 'نقل ملكية كامل',
+    exclusivePillar2Sub: 'إدارة وتشغيل باسمك',
+    exclusivePillar3Title: 'إغلاق تلقائي',
+    exclusivePillar3Sub: 'يُقفل فور إتمام الدفع',
+    exclusiveSoldCardTitle: 'تم بيع هذه النسخة الحصرية',
+    exclusiveSoldCardBody:
+      'تم نقل ملكية هذا المشروع إلى مشتريه الوحيد ولم يعد متاحاً للشراء. تواصل مع الدعم إذا كنت ترغب في تطوير مشروع مماثل خاص بك.',
 
     // Categories
     categoriesTitle: 'أقسام المتجر والحلول',
@@ -316,6 +334,24 @@ export const COPY = {
     discountLabel: 'OFF',
     availableWithSetup: 'Setup available',
     productDetails: 'Product Details',
+    exclusiveOneOfOne: '1 of 1 Exclusive',
+    exclusiveCardLine: 'Exclusive to 1 buyer only',
+    exclusiveBadge1of1: '1/1',
+    exclusiveStripShort: 'Single buyer only · Auto-locks immediately after purchase',
+    exclusiveOwnNow: 'Own It Now',
+    exclusiveSoldOutLabel: 'Sold to 1 Buyer',
+    exclusiveGuaranteeTitle: 'Exclusive 1-of-1 Sale — Single Buyer Only',
+    exclusiveGuaranteeBody:
+      'This project can be purchased once only with full ownership transfer to one buyer. Right after payment completes, it locks automatically as Sold and is never resold.',
+    exclusivePillar1Title: '1 of 1 Only',
+    exclusivePillar1Sub: 'Never resold again',
+    exclusivePillar2Title: 'Full Ownership',
+    exclusivePillar2Sub: 'Transferred in your name',
+    exclusivePillar3Title: 'Auto-Locked',
+    exclusivePillar3Sub: 'Closes after payment',
+    exclusiveSoldCardTitle: 'This Exclusive Project Is Sold',
+    exclusiveSoldCardBody:
+      'Ownership has been transferred to its single buyer and it is no longer available. Contact support if you would like a custom-built similar project.',
 
     // Categories
     categoriesTitle: 'Categories & Solutions',

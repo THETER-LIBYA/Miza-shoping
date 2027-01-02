@@ -13,11 +13,13 @@ import {
   ChevronUp,
   ClipboardCheck,
   Clock,
+  Crown,
   ExternalLink,
   FileText,
   Heart,
   Image as ImageIcon,
   Loader2,
+  Lock,
   Maximize2,
   Play,
   Send,
@@ -178,6 +180,7 @@ export function ProductDetailsView({
     setAuthModalOpen,
     showToast,
     formatPrice,
+    t,
   } = useStore();
   const reviewsEnabled = storeSettings.features.reviews_enabled;
 
@@ -385,6 +388,8 @@ export function ProductDetailsView({
     product.delivery_type === 'full_source_package' &&
     (!choiceMeta.allowSetupChoice || selectedChoice === 'download_only');
   const isSoldOut = product.is_unique_asset && product.is_sold;
+  const isExclusiveOneOfOne =
+    Boolean(product.is_unique_asset) || product.delivery_type === 'existing_live_project';
 
   const descriptionBlocks = useMemo(
     () => parseDescriptionBlocks(product.description_ar || product.short_description_ar || ''),
@@ -555,9 +560,16 @@ export function ProductDetailsView({
                       </span>
                     ) : null}
 
-                    <span className="inline-flex items-center rounded-full bg-[#EFEAFE] px-2.5 py-1 text-[10.5px] font-extrabold text-[#4F20C7]">
-                      {deliveryMeta.short_ar}
-                    </span>
+                    {isExclusiveOneOfOne && !isSoldOut ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#17183F] px-2.5 py-1 text-[10.5px] font-black text-[#FFCA45] shadow-sm">
+                        <Crown className="h-3 w-3 shrink-0" />
+                        <span>{t.exclusiveOneOfOne}</span>
+                      </span>
+                    ) : product.badge_label_ar?.trim() !== deliveryMeta.short_ar?.trim() ? (
+                      <span className="inline-flex items-center rounded-full bg-[#EFEAFE] px-2.5 py-1 text-[10.5px] font-extrabold text-[#4F20C7]">
+                        {deliveryMeta.short_ar}
+                      </span>
+                    ) : null}
                   </div>
 
                   <h1 className="text-[22px] sm:text-[28px] font-black leading-[1.2] tracking-tight text-[#17183F] text-balance">
@@ -623,6 +635,13 @@ export function ProductDetailsView({
                         </span>
                       )}
                   </div>
+
+                  {isExclusiveOneOfOne && !isSoldOut && (
+                    <div className="inline-flex w-fit max-w-full items-center gap-1.5 rounded-full border border-[#F59E0B]/35 bg-[#FFF7E0] px-3 py-1 text-[10.5px] sm:text-[11px] font-extrabold text-[#92400E]">
+                      <Crown className="h-3.5 w-3.5 shrink-0 text-[#D97706]" />
+                      <span>{t.exclusiveStripShort}</span>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -930,13 +949,53 @@ export function ProductDetailsView({
             </div>
           )}
 
-          {product.delivery_type === 'existing_live_project' ? (
-            <div className="flex items-start gap-2.5 rounded-[18px] bg-[#EBFBF5] border border-[#1DBB87]/30 px-3.5 py-2.5 text-[11px] sm:text-xs leading-relaxed text-[#065F46]">
-              <ClipboardCheck className="h-4 w-4 shrink-0 mt-0.5 text-[#0E7A58]" />
-              <p>
-                <strong className="font-extrabold">مشروع قائم — يشمل التركيب ونقل الملكية الكامل:</strong>{' '}
-                يُسلّم هذا المشروع مُركّباً وجاهزاً بالكامل خلال {deliveryDuration}. مباشرةً بعد إتمام الدفع ستظهر لك خطوات تزويدنا ببياناتك (مثل بريد Gmail المخصّص والدومين) لنرفع لك المشروع جاهزاً.
-              </p>
+          {isSoldOut && isExclusiveOneOfOne ? (
+            <div className="flex items-start gap-3 rounded-[20px] bg-[#17183F] px-4 py-3.5 text-white shadow-sm">
+              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/12 text-[#FFCA45]">
+                <Lock className="h-4 w-4" />
+              </span>
+              <div className="space-y-0.5 text-[11.5px] sm:text-xs leading-relaxed">
+                <p className="font-black">{t.exclusiveSoldCardTitle}</p>
+                <p className="text-white/80">{t.exclusiveSoldCardBody}</p>
+              </div>
+            </div>
+          ) : isExclusiveOneOfOne ? (
+            <div className="overflow-hidden rounded-[22px] border border-[#F59E0B]/35 bg-gradient-to-br from-[#FFFDF5] via-[#FFF9E8] to-white p-4 space-y-3 shadow-[0_10px_24px_-16px_rgba(217,119,6,0.45)]">
+              <div className="flex items-start gap-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#17183F] text-[#FFCA45] shadow-sm">
+                  <Crown className="h-4 w-4" />
+                </span>
+                <div className="min-w-0 space-y-0.5">
+                  <h2 className="text-[13px] sm:text-sm font-black text-[#17183F]">
+                    {t.exclusiveGuaranteeTitle}
+                  </h2>
+                  <p className="text-[11px] sm:text-xs leading-relaxed text-[#78350F] font-semibold">
+                    {t.exclusiveGuaranteeBody}
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div className="rounded-xl border border-[#F59E0B]/20 bg-white/90 px-2.5 py-2 text-center">
+                  <p className="text-[11px] font-black text-[#17183F]">{t.exclusivePillar1Title}</p>
+                  <p className="mt-0.5 text-[9.5px] font-bold text-[#92400E]">{t.exclusivePillar1Sub}</p>
+                </div>
+                <div className="rounded-xl border border-[#F59E0B]/20 bg-white/90 px-2.5 py-2 text-center">
+                  <p className="text-[11px] font-black text-[#17183F]">{t.exclusivePillar2Title}</p>
+                  <p className="mt-0.5 text-[9.5px] font-bold text-[#92400E]">{t.exclusivePillar2Sub}</p>
+                </div>
+                <div className="rounded-xl border border-[#F59E0B]/20 bg-white/90 px-2.5 py-2 text-center">
+                  <p className="text-[11px] font-black text-[#17183F]">{t.exclusivePillar3Title}</p>
+                  <p className="mt-0.5 text-[9.5px] font-bold text-[#92400E]">{t.exclusivePillar3Sub}</p>
+                </div>
+              </div>
+              {product.delivery_type === 'existing_live_project' && (
+                <p className="flex items-start gap-2 rounded-xl bg-[#EBFBF5] border border-[#1DBB87]/25 px-3 py-2 text-[11px] leading-relaxed text-[#065F46] font-semibold">
+                  <ClipboardCheck className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[#0E7A58]" />
+                  <span>
+                    يُسلّم هذا المشروع مُركّباً وجاهزاً بالكامل خلال {deliveryDuration}. بعد إتمام الدفع مباشرةً تظهر لك خطوات تزويدنا ببياناتك لنقل الملكية الكامل.
+                  </span>
+                </p>
+              )}
             </div>
           ) : requiresOnboarding ? (
             <div className="flex items-start gap-2 rounded-[18px] bg-[#EFEAFE]/85 border border-[#702BE8]/15 px-3.5 py-2.5 text-[11px] sm:text-xs leading-relaxed text-[#4F20C7]">
@@ -1378,8 +1437,20 @@ export function ProductDetailsView({
             onClick={handleBuyNow}
             className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full z-btn-buy px-3 text-[13.5px] sm:text-[15px] font-black text-white transition active:scale-[0.98] disabled:opacity-50 whitespace-nowrap"
           >
-            <Zap className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 fill-[#FFBD35] text-[#FFBD35]" />
-            <span>{isSoldOut ? 'تم البيع' : 'اشتري الآن'}</span>
+            {isSoldOut ? (
+              <Lock className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />
+            ) : (
+              <Zap className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 fill-[#FFBD35] text-[#FFBD35]" />
+            )}
+            <span>
+              {isSoldOut
+                ? isExclusiveOneOfOne
+                  ? t.exclusiveSoldOutLabel
+                  : 'تم البيع'
+                : isExclusiveOneOfOne
+                  ? t.exclusiveOwnNow
+                  : 'اشتري الآن'}
+            </span>
           </button>
 
           {/* Subtle Divider */}

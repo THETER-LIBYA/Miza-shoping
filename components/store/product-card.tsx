@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Star, ShoppingCart, Clock } from 'lucide-react';
+import { Star, ShoppingCart, Clock, Crown } from 'lucide-react';
 import type { Product } from '@/types/zarnix';
 import { useStore } from '@/context/store-context';
 import {
@@ -28,6 +28,8 @@ export function ProductCard({ product }: { product: Product }) {
   const deliveryShort = getDeliveryShortLabel(product.delivery_type, lang);
   const deliveryDuration = resolveStorefrontCardDuration(product, deliveryMetaMap);
   const choiceMeta = resolveProductSetupChoiceMeta(product, deliveryMetaMap);
+  const isExclusiveOneOfOne =
+    Boolean(product.is_unique_asset) || product.delivery_type === 'existing_live_project';
 
   return (
     <article className="z-product-card group relative flex h-full flex-col overflow-hidden rounded-[22px] transition-transform duration-200 hover:-translate-y-0.5">
@@ -65,6 +67,13 @@ export function ProductCard({ product }: { product: Product }) {
             {t.bestSellerBadge}
           </span>
         ) : null}
+
+        {isExclusiveOneOfOne && !product.is_sold && (
+          <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-[#17183F]/88 px-2 py-0.5 text-[9.5px] font-black text-[#FFCA45] shadow-md backdrop-blur-sm tabular-nums">
+            <Crown className="h-2.5 w-2.5 shrink-0" />
+            <span>{t.exclusiveBadge1of1}</span>
+          </span>
+        )}
       </Link>
 
       {/* Compact glass body matching reference proportions */}
@@ -86,6 +95,12 @@ export function ProductCard({ product }: { product: Product }) {
           <Clock className="h-3 w-3 shrink-0" />
           <span className="truncate">{deliveryDuration}</span>
         </div>
+        {isExclusiveOneOfOne && !product.is_sold && (
+          <div className="mb-1 inline-flex w-fit max-w-full items-center gap-1 rounded-full bg-[#FFF7E0] border border-[#F59E0B]/30 px-2 py-0.5 text-[9.5px] font-extrabold text-[#92400E]">
+            <Crown className="h-2.5 w-2.5 shrink-0 text-[#D97706]" />
+            <span className="truncate">{t.exclusiveCardLine}</span>
+          </div>
+        )}
 
         <Link href={`/products/${product.slug}`} className="block">
           <h3 className="text-[12.5px] sm:text-[13.5px] font-black leading-snug text-[#17183F] line-clamp-2 min-h-[2.25rem]">

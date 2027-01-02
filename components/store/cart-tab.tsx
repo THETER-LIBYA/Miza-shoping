@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Clock, Download, Loader2, Minus, Plus, ShoppingCart, Tag, Trash2, Wallet, Wrench, X } from 'lucide-react';
+import { Clock, Crown, Download, Loader2, Minus, Plus, ShoppingCart, Tag, Trash2, Wallet, Wrench, X } from 'lucide-react';
 import { useStore } from '@/context/store-context';
 import {
   resolveEffectiveDeliveryDuration,
@@ -228,8 +228,13 @@ export function CartTab() {
               </Link>
               <p className="text-[11px] text-[#656583] mt-0.5">
                 {getDeliveryShortLabel(product.delivery_type, lang)}
-                {product.is_unique_asset ? ` · ${t.uniqueAsset}` : ''}
               </p>
+              {(product.is_unique_asset || isExistingLive) && (
+                <p className="mt-1 inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/30 bg-[#FFF7E0] px-2 py-0.5 text-[10px] font-extrabold text-[#92400E]">
+                  <Crown className="h-3 w-3 shrink-0 text-[#D97706]" />
+                  <span>{t.exclusiveCardLine}</span>
+                </p>
+              )}
               {(isSetup || isDownloadOnly) && (
                 <p className="mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-[#EFEAFE] text-[#4F20C7]">
                   {isSetup ? (
